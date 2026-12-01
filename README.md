@@ -150,6 +150,16 @@ list) → restructure (kiểu mới, đổi signature) — kèm trade-off một 
 recommend một mức, rồi mới sửa hoặc hỏi khi các mức khác nhau về cách maintain.
 Request đã chỉ rõ depth ("just flatten", "giữ cấu trúc") thì không bắt liệt kê.
 
+## Viết ticket bug
+
+Skill `bug-report`. Đầu vào: mã màn `{SID}`, hiện tượng, thao tác, dữ liệu đã nhập.
+Đầu ra: Subject `[{Phase}][{SID}][R{n}] {hiện tượng}` và Description năm mục —
+Pre-condition, Step, Actual, Tham khảo hệ thống cũ, Expected — sẵn để dán vào Redmine.
+Kèm mẫu Cause Analytics / Corrective Action cho dev và mẫu case Verify cho tester.
+
+Luật cứng: mục hệ cũ lấy từ spec hoặc source hệ cũ, kèm `file:dòng`; thiếu cả hai thì dừng, hỏi.
+Skill không tự tạo ticket trên Redmine.
+
 ---
 
 ## Sáu rule luôn bật
@@ -318,6 +328,7 @@ skills/fe-kit/           SKILL.md, 9 playbook, references, evals
 skills/ui-image-check/   so ảnh với code
 skills/ut-report/        báo cáo UT + build_report.py
 skills/refactor-depth-options/  liệt kê độ sâu refactor trước khi sửa
+skills/bug-report/       viết ticket bug Redmine
 agents/reviewer.md       reviewer đọc diff
 package.json             metadata + omp.extensions
 README.md                trang này
@@ -332,6 +343,7 @@ CODEMAP.md               bản đồ code: module nào gọi module nào
 | [`skills/fe-kit/playbooks/`](skills/fe-kit/playbooks/) | Từng loại việc một file |
 | [`skills/fe-kit/references/`](skills/fe-kit/references/) | Ownership, reuse, performance, audit, checklist F1–F25 |
 | [`skills/refactor-depth-options/SKILL.md`](skills/refactor-depth-options/SKILL.md) | Ladder độ sâu refactor + khi nào phải hỏi |
+| [`skills/bug-report/SKILL.md`](skills/bug-report/SKILL.md) | Mẫu Subject, Description, Verify của ticket bug |
 | [`rules/`](rules/) | 6 rule luôn bật, kèm ví dụ |
 | [`CODEMAP.md`](CODEMAP.md) | Bản đồ kiến trúc plugin, ai gọi ai |
 | [`skills/fe-kit/CHANGELOG.md`](skills/fe-kit/CHANGELOG.md) | Vì sao mỗi rule tồn tại — kèm sự cố thật |

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.46.0
+
+- New `skills/bug-report`: write a Redmine bug ticket for one screen in the team format, taken from a real ticket (Bug #19575). Subject `[{Phase}][{SID}][R{n}] {hiện tượng}`. Description has five sections in a fixed order: Pre-condition, Step, Actual, Tham khảo hệ thống cũ, Expected. The skill also gives the Cause Analytics / Corrective Action shape for the developer and the Verify case shape for the tester. The legacy section must come from the spec or the legacy source with `file:line`. When both are missing, the skill stops and asks. The skill does not create the ticket.
+- `README.md` and `CODEMAP.md` list the skill.
+- Version 1.46.0 in `.claude-plugin/plugin.json`, `.devin-plugin/plugin.json`, `package.json`, and both places in `marketplace.json`.
 
 ## 1.45.0
 

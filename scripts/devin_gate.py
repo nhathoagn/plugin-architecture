@@ -219,13 +219,13 @@ def handoff_script():
     root = os.environ.get("FE_ARCH_ROOT") or os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
     return os.path.join(root, "scripts", "handoff.py")
 
-def commit_block(root, all_files):
+def commit_block(root, all_files, bug=False):
     if not handoff or not os.path.isdir(root) or handoff_disabled(root):
         return ""
     files = handoff.staged_files(root)
     if all_files:
         files += handoff.changed_files(root)
-    found = handoff.problems(root, sorted(set(files)))
+    found = handoff.problems(root, sorted(set(files)), require_test=bug)
     if not found:
         return ""
     return (
@@ -237,20 +237,18 @@ def commit_block(root, all_files):
         % (handoff.HANDOFF_PATH, handoff_script(), root)
     )
 
+commit = None
+command = ""
 declared = []
 if tool_name == "exec" and isinstance(tool_input, dict):
     command = tool_input.get("command") or ""
     if name == "PreToolUse":
         commit = git_commit(command, cwd)
-        if commit:
-            reason = commit_block(commit[0], commit[1])
-            if reason:
-                print(json.dumps({"decision": "block", "reason": reason}))
-                sys.exit(0)
     path = bash_target.write_target(command, cwd) if bash_target else ""
     declared = label_store.declared_lines(command) if label_store and not path else []
-    # An exec command that writes no frontend file and declares no label has nothing to gate or inject.
-    if not path and not declared:
+    # An exec command that writes no frontend file, declares no label, and commits nothing
+    # has nothing to gate or inject.
+    if not path and not declared and not commit:
         sys.exit(0)
 
 full_path = path
@@ -277,39 +275,23 @@ author_hit = re.search(
     prompt,
     re.I,
 )
-BUG_RE = re.compile(
-    r"\bbug\b|lỗi|sai khi|(?:tổng|tong|tính|tinh|hiển thị|hien thi|bị|bi) sai\b|không (?:đúng|hiển thị|hien thi|trừ|tru|chạy|chay|mở|mo)\b|màn hình trắng|man hinh trang|mất dữ liệu|mat du lieu|does not work|not working|\bbroken\b|wrong (?:total|value|result|behavior|behaviour)",
-    re.I,
-)
-WORDING_RE = re.compile(
-    r"\btypo\b|wording|chính tả|chinh ta|button label|style tweak|from blue to|đổi màu|doi mau|"
-    r"\btext\b|\bcopy\b|\blabel\b|câu chữ|noi dung|nội dung",
-    re.I,
-)
-# A strong bug signal is a symptom, not just the word "lỗi". Wording tasks often mention "lỗi".
-BUG_STRONG_RE = re.compile(
-    r"\bbug\b|sai khi|(?:tổng|tong|tính|tinh|hiển thị|hien thi|bị|bi) sai\b|"
-    r"không (?:đúng|hiển thị|hien thi|trừ|tru|chạy|chay|mở|mo)\b|"
-    r"màn hình trắng|man hinh trang|mất dữ liệu|mat du lieu|"
-    r"does not work|not working|\bbroken\b|wrong (?:total|value|result|behavior|behaviour)",
-    re.I,
-)
-META_RE = re.compile(
-    r"fe-gate|fe gate|devin-gate|fe-kit|fe kit|\bplugin\b|\blexer\b|\btokenizer\b|"
-    r"wording_hit|path_hit",
-    re.I,
-)
+if label_store is not None:
+    BUG_RE = label_store.BUG_RE
+    WORDING_RE = label_store.WORDING_RE
+    META_RE = label_store.META_RE
+else:
+    # A broken install degrades to the narrowest signal rather than dying at startup.
+    BUG_RE = re.compile(r"\bbug\b|lỗi", re.I)
+    WORDING_RE = re.compile(r"\btypo\b|wording", re.I)
+    META_RE = re.compile(r"fe-gate|devin-gate|fe-kit", re.I)
 
 def bug_signal(text):
+    # label_store owns the widened symptom vocabulary so the two hosts cannot drift apart.
+    if label_store is not None:
+        return label_store.bug_signal(text)
     if not text or not BUG_RE.search(text):
         return False
-    if BUG_STRONG_RE.search(text):
-        return True
-    if WORDING_RE.search(text):
-        return False
-    if META_RE.search(text):
-        return False
-    return True
+    return not (WORDING_RE.search(text) or META_RE.search(text))
 
 wording_hit = WORDING_RE.search(prompt)
 bug_hit = bug_signal(prompt)
@@ -327,7 +309,7 @@ source_hit = re.search(
 GATED_EXT_RE = re.compile(r"\.(tsx|jsx|js|ts|mjs|cjs|vue|svelte|astro|mdx|py|go|rs|java|kt|kts|rb|php|cs|swift)$", re.I)
 
 DENY_REASON = "Only a behaviorless wording or style change is exempt."
-DENY_BUG_REASON = "A bug fix also needs Trigger:, Expected:, and Actual:, each with a value, from playbooks/fix-bug.md."
+DENY_BUG_REASON = "A bug fix also needs Trigger:, Expected:, Actual:, and Root cause: (the upstream producer/rule causing Actual), each with a value, from playbooks/fix-bug.md."
 REMINDER_RE = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
 # A Japanese IME types the full-width colon.
 COLON = "[:：]"
@@ -335,9 +317,14 @@ COLON = "[:：]"
 LABEL_END = "[*_]*" + COLON
 # A value starts after the colon. A comma, or a backquote right after the colon, is prose that names the field.
 VALUE = r"(?:[ \t]+`?[^\s,`<]|[^\s,`<])"
-REPRODUCE_LABELS = {"Trigger": "Trigger|Steps?", "Expected": "Expected", "Actual": "Actual"}
+REPRODUCE_LABELS = {
+    "Trigger": "Trigger|Steps?",
+    "Expected": "Expected",
+    "Actual": "Actual",
+    "Root cause": "Root cause",
+}
 # A person can end a line with the label and put the value on the next line.
-NEXT_LINE_VALUE = r"[ \t]*\n\s*(?!`|\||(?:Trigger|Steps?|Expected|Actual)\b)\S"
+NEXT_LINE_VALUE = r"[ \t]*\n\s*(?!`|\||(?:Trigger|Steps?|Expected|Actual|Root cause)\b)\S"
 # A short reply continues the current task. Anything else starts a new task, so old labels do not count.
 CONTINUATION_RE = re.compile(
     r"^\s*(?:ok(?:ay)?|oke|yes|yeah|yep|sure|go on|go ahead|continue|proceed|do it|"
@@ -354,7 +341,10 @@ def is_continuation(text):
     if text.strip() == "[image]":
         # An image-only message is a screenshot for the task in flight, not a new one.
         return True
-    return bool(CONTINUATION_RE.match(text))
+    if bool(CONTINUATION_RE.match(text)):
+        return True
+    # A steering reply redirects the fix in flight; it must not shed bug mode or its labels.
+    return bool(label_store and label_store.is_bug_followup(text))
 
 # --- session state -------------------------------------------------------
 # prompt_id rotates on every user message, but a continuation ("ok", "làm đi")
@@ -390,7 +380,7 @@ request_key = state.get("request") or ""
 
 # The user can type labels in the message itself; they count like an echo declaration.
 PROMPT_LABEL_RE = re.compile(
-    r"^\s*(?:[-*]\s*)?(?:Runtime owner|Decision|Interface depth|Trigger|Steps?|Expected|Actual)[*_]*[:：].+$",
+    r"^\s*(?:[-*]\s*)?(?:Runtime owner|Decision|Interface depth|Trigger|Steps?|Expected|Actual|Root cause)[*_]*[:：].+$",
     re.I | re.M,
 )
 
@@ -405,6 +395,37 @@ def declared_texts():
     lines = label_store.load(label_session(), "", request_key)
     return ["\n".join(lines)] if lines else []
 
+ROOT_CAUSE_LINE_RE = re.compile(r"Root cause[*_]*[:：][ \t]*([^\n]*)", re.I)
+NEXT_LINE_TEXT_RE = re.compile(r"^[ \t]*\n[ \t]*([^\n]+)")
+
+def valid_root_cause_text(raw):
+    # label_store requires a real locator (file, path, file:symbol) so "state is wrong"
+    # cannot satisfy the label.
+    if label_store is not None:
+        return label_store.valid_root_cause_text(raw)
+    text = raw.strip("*_` \t")
+    if not text or text[0] in (",", "`", "<"):
+        return False
+    return not OWNER_PLACEHOLDER_RE.match(clean_label_value(text))
+
+def has_root_cause_value(text, next_line):
+    if label_store is not None:
+        return label_store.has_root_cause_value(text, next_line=next_line)
+    for match in ROOT_CAUSE_LINE_RE.finditer(text):
+        same_line = match.group(1)
+        if same_line.strip():
+            if valid_root_cause_text(same_line):
+                return True
+            continue
+        if next_line:
+            following = NEXT_LINE_TEXT_RE.match(text[match.end():])
+            if following:
+                candidate = following.group(1).strip()
+                if not re.match(r"^(?:`|\||(?:Trigger|Steps?|Expected|Actual|Root cause)\b)", candidate, re.I):
+                    if valid_root_cause_text(candidate):
+                        return True
+    return False
+
 def has_label_value(labels, text, next_line):
     if re.search("(?:" + labels + ")" + LABEL_END + VALUE, text, re.I):
         return True
@@ -417,7 +438,10 @@ def reproduce_found():
     found = {key: False for key in REPRODUCE_LABELS}
     for role, text in scoped_entries():
         for key, labels in REPRODUCE_LABELS.items():
-            if has_label_value(labels, text, next_line=role == "user"):
+            if key == "Root cause":
+                if has_root_cause_value(text, next_line=role == "user"):
+                    found[key] = True
+            elif has_label_value(labels, text, next_line=role == "user"):
                 found[key] = True
     return found
 
@@ -549,19 +573,24 @@ def conflict_merge_only():
 
 PATCH_PATH_RE = re.compile(r"(?m)^\s*(?:\*\*\*\s*(?:Update|Add|Delete)\s+File:|[+-]{3}\s+[ab]/)\s*([^\s]+)")
 
-def patch_target():
-    # apply_patch carries a patch body, not a file_path. Name the first product-code file it touches.
+def patch_targets():
+    # apply_patch carries a patch body, not a file_path. Name every product-code file it touches.
     if not isinstance(tool_input, dict):
-        return ""
+        return []
     text = "\n".join(str(v) for v in tool_input.values() if isinstance(v, str))
+    targets = []
     for match in PATCH_PATH_RE.finditer(text):
         candidate = match.group(1).strip().strip('"')
         if not GATED_EXT_RE.search(candidate):
             continue
         full = candidate if os.path.isabs(candidate) or not cwd else os.path.join(cwd, candidate)
-        if gate_scope is None or gate_scope.in_scope(full, cwd):
-            return full
-    return ""
+        if (gate_scope is None or gate_scope.in_scope(full, cwd)) and full not in targets:
+            targets.append(full)
+    return targets
+
+def patch_target():
+    targets = patch_targets()
+    return targets[0] if targets else ""
 
 def edit_pairs():
     # Devin's edit takes one old/new pair. write and apply_patch have none and stay gated.
@@ -683,6 +712,21 @@ def project_root(start):
     root = gate_scope.repo_root(start) if gate_scope and start else None
     return root or start or ""
 
+def repo_tracked_files(root):
+    # Repo-relative paths for matching a bare Root cause file name; empty outside a repo.
+    if not root or not os.path.isdir(root):
+        return []
+    try:
+        result = subprocess.run(
+            ["git", "-C", root, "ls-files"],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if result.returncode != 0:
+        return []
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
 def project_rules_command(mode):
     script = os.path.join(plugin_root(), "scripts", "project_config.py").replace("\\", "/")
     root = (project_root(cwd) or ".").replace("\\", "/")
@@ -759,8 +803,14 @@ def fail(message):
     sys.stderr.write(message.rstrip() + "\n")
     sys.exit(2)
 
+def is_real_text_prompt(text):
+    stripped = (text or "").strip()
+    return bool(stripped) and stripped != "[image]" and not stripped.startswith("[Request interrupted")
+
 # --- UserPromptSubmit ----------------------------------------------------
 if name == "UserPromptSubmit":
+    if is_real_text_prompt(prompt):
+        state["turn"] = int(state.get("turn") or 0) + 1
     if not is_continuation(prompt):
         # A new request: labels scope to its prompt_id, and its text decides bug mode.
         request_key = prompt_id or hashlib.sha1(prompt.strip().encode("utf-8")).hexdigest()
@@ -769,6 +819,8 @@ if name == "UserPromptSubmit":
         state["bug"] = bool(bug_hit)
         if prompt_hit or bug_hit:
             state["frontend"] = True
+    elif is_real_text_prompt(prompt) and label_store and label_session() and request_key:
+        label_store.approve_bug_budget(label_session(), "", request_key)
     prompt_labels = PROMPT_LABEL_RE.findall(prompt)
     if prompt_labels and label_store and label_session():
         label_store.save(label_session(), "", request_key, prompt_labels)
@@ -789,7 +841,7 @@ if name == "UserPromptSubmit":
 
 # --- PreToolUse: label declaration --------------------------------------
 # An exec command of one plain echo/printf declares the labels for this request.
-if name == "PreToolUse" and tool_name == "exec" and not path:
+if name == "PreToolUse" and tool_name == "exec" and not path and not commit:
     if declared:
         saved = label_store.save(label_session(), "", request_key, declared) if label_store else False
         note = "fe-kit recorded these labels for this request: %s. Retry the edit now." % "; ".join(declared)
@@ -798,13 +850,23 @@ if name == "PreToolUse" and tool_name == "exec" and not path:
         emit(name, [note])
     sys.exit(0)
 
+if name == "PreToolUse" and tool_name == "exec" and commit:
+    # The commit check runs after state load because bug mode lives in the session state:
+    # a bug-fix commit must also carry a staged regression test. Nothing else applies to
+    # a commit command, so an allowed one exits here like before.
+    reason = commit_block(commit[0], commit[1], bug=bool(state.get("bug")))
+    if reason:
+        print(json.dumps({"decision": "block", "reason": reason}))
+    sys.exit(0)
+
 def declare_command(bug_edit):
     target = os.path.basename(path) or "this file"
     parts = ['"Runtime owner: <the component or hook that runs %s>"' % target,
              '"Decision: <reuse|extend|feature-local|shared|n/a>"',
              '"Interface depth: <designed|unchanged>"']
     if bug_edit:
-        parts += ['"Trigger: <steps>"', '"Expected: <value>"', '"Actual: <value>"']
+        parts += ['"Trigger: <steps>"', '"Expected: <value>"', '"Actual: <value>"',
+                  '"Root cause: <upstream file:symbol causing Actual>"']
     return "echo " + " ".join(parts)
 
 # --- PreToolUse: the edit gate -------------------------------------------
@@ -823,6 +885,45 @@ if name == "PreToolUse" and gated_view:
         reason += missing_note(bug_edit)
         print(json.dumps({"decision": "block", "reason": reason}))
         sys.exit(0)
+    if bug_edit and label_store:
+        if tool_name == "apply_patch":
+            targets = patch_targets()
+        elif tool_name == "exec" and bash_target is not None and command:
+            targets = []
+            for target in bash_target.write_targets(command, cwd):
+                full = target if os.path.isabs(target) else os.path.join(cwd, target) if cwd else target
+                if full not in targets:
+                    targets.append(full)
+        else:
+            targets = [full_path] if full_path else []
+        budgets = [gate_scope.bug_file_budget(t, cwd) for t in targets] if gate_scope else [label_store.BUG_FILE_BUDGET]
+        int_budgets = [b for b in budgets if isinstance(b, int)]
+        budget = min(int_budgets) if int_budgets else None
+        if targets and budget is not None:
+            root = project_root(cwd)
+            rc_entries = [("user", state.get("prompt") or "")] + [("declared", text) for text in declared_texts()]
+            rc_files = label_store.extract_root_cause_files(rc_entries)
+            allowed, existing, blocked, detail = label_store.check_and_record_bug_files(
+                label_session(),
+                "",
+                request_key,
+                targets,
+                root=root,
+                turn=int(state.get("turn") or 0),
+                limit=budget,
+                root_cause_files=rc_files,
+                repo_files=repo_tracked_files(root) if rc_files else None,
+            )
+            if not allowed:
+                if detail.get("kind") == "alignment":
+                    deny = label_store.root_cause_mismatch_reason(detail.get("declared") or [], existing, blocked, root)
+                else:
+                    deny = label_store.bug_budget_reason(existing, blocked, root, limit=detail.get("limit") or budget)
+                print(json.dumps({
+                    "decision": "block",
+                    "reason": deny,
+                }))
+                sys.exit(0)
 
 # --- PostToolUse ----------------------------------------------------------
 if name == "PostToolUse":
@@ -851,7 +952,7 @@ if name == "PostCompaction" or (name == "SessionStart" and event.get("source") =
     if session_has_frontend():
         bodies = [
             "fe-kit gate is active. Before editing a frontend file, declare the labels with one exec echo command "
-            "(`Runtime owner:`, `Decision:`, plus `Trigger:`/`Expected:`/`Actual:` for a bug fix). "
+            "(`Runtime owner:`, `Decision:`, `Interface depth:`, plus `Trigger:`/`Expected:`/`Actual:`/`Root cause:` for a bug fix). "
             "Read the fe-kit skill before a non-trivial frontend edit.",
         ]
         if project_config_context():

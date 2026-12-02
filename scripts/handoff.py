@@ -11,8 +11,15 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+try:
+    import label_store
+except Exception:
+    label_store = None
+
 HANDOFF_PATH = ".fe-kit/handoff.md"
 APPROVED_PATH = ".fe-kit/handoff.approved"
+NO_TEST_RUNNER_RE = re.compile(r"\bno test runner\b|không có test runner|khong co test runner", re.I)
 SOURCE_RE = re.compile(
     r"\.(?:tsx?|jsx?|mjs|cjs|vue|svelte|astro|mdx|py|go|rs|java|kt|kts|rb|php|cs|swift)$",
     re.I,
@@ -117,7 +124,13 @@ def _approval_text(root):
     return read_handoff(root)
 
 
-def problems(root, files=None, require_confirmation=True):
+def _has_test_file(root, sources):
+    if label_store is not None:
+        return any(label_store.is_test_file(os.path.join(root, path), root) for path in sources)
+    return any(re.search(r"(?:\.(?:test|spec)\.|(?:^|/)test_[^/]+$)", path, re.I) for path in sources)
+
+
+def problems(root, files=None, require_confirmation=True, require_test=False):
     files = staged_files(root) if files is None else files
     sources = source_files(files)
     if not sources:
@@ -135,6 +148,11 @@ def problems(root, files=None, require_confirmation=True):
         escaped = re.escape(path)
         if not re.search(r"(?<![\w./-])" + escaped + r"(?![\w-])", text):
             found.append("`%s` is not named in the handoff" % path)
+    if require_test and not _has_test_file(root, sources) and not NO_TEST_RUNNER_RE.search(text):
+        found.append(
+            "bug fix has no staged unit test file (add a regression test beside the owner per playbooks/fix-bug.md step 7, or state 'no test runner' in %s if the repo has none)"
+            % HANDOFF_PATH
+        )
     if not require_confirmation:
         return found
     approval = _approval_text(root)
@@ -191,6 +209,7 @@ def main(argv=None):
     parser.add_argument("--root", default=".")
     parser.add_argument("--by", default="")
     parser.add_argument("--files", nargs="*", help="check these files instead of the staged set")
+    parser.add_argument("--bug", action="store_true", help="require a staged unit test file for bug fixes")
     args = parser.parse_args(argv)
     root = os.path.abspath(args.root)
     if args.action == "approve":
@@ -201,7 +220,7 @@ def main(argv=None):
             return 1
         print("OK   handoff approved for the staged source files")
         return 0
-    found = problems(root, args.files)
+    found = problems(root, args.files, require_test=args.bug)
     for item in found:
         print("FAIL " + item)
     if found:

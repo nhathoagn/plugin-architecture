@@ -19,9 +19,11 @@ HANDOFF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "handoff.py")
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DECL_ECHO = 'echo "Runtime owner: OrderForm" "Decision: extend" "Interface depth: unchanged"'
-BUG_DECL_ECHO = ('echo "Runtime owner: OrderForm" "Decision: extend" '
-                 '"Interface depth: unchanged" "Trigger: apply discount" '
-                 '"Expected: 90" "Actual: 100"')
+BUG_DECL_NO_ROOT_CAUSE = ('echo "Runtime owner: OrderForm" "Decision: extend" '
+                          '"Interface depth: unchanged" "Trigger: apply discount" '
+                          '"Expected: 90" "Actual: 100"')
+BUG_DECL_ECHO = (BUG_DECL_NO_ROOT_CAUSE +
+                 ' "Root cause: pricing.ts:applyDiscount skips discount"')
 
 TSX_SOURCE = (
     "export function OrderForm() {\n"
@@ -356,6 +358,35 @@ class BugGate(GateCase):
         reason = reason_of(output)
         self.assertIn("Expected", reason)
         self.assertIn("Actual", reason)
+        self.assertIn("Root cause", reason)
+
+    def test_bug_denied_without_root_cause(self):
+        transcript = write_transcript(self.tmp.name, [
+            user_entry("tổng sai khi có discount", request="bug-1"),
+            assistant_echo(BUG_DECL_NO_ROOT_CAUSE, request="bug-1"),
+            tool_result(request="bug-1"),
+        ])
+        payload = edit_event(
+            self.tsx, old="const submit = () => {};", new="const submit = async () => {};",
+            cwd=self.root, transcript=transcript, prompt_id="bug-1")
+        output = gate_output(payload, self.state_dir)
+        self.assertEqual(decision_of(output), "deny")
+        self.assertIn("Root cause", reason_of(output))
+
+    def test_bug_denied_with_placeholder_root_cause(self):
+        for bad in ("TBD", "unknown", "n/a", "<upstream file:symbol>"):
+            with self.subTest(bad=bad):
+                transcript = write_transcript(self.tmp.name, [
+                    user_entry("tổng sai khi có discount", request="bug-1"),
+                    assistant_echo(BUG_DECL_NO_ROOT_CAUSE + ' "Root cause: %s"' % bad, request="bug-1"),
+                    tool_result(request="bug-1"),
+                ])
+                payload = edit_event(
+                    self.tsx, old="const submit = () => {};", new="const submit = async () => {};",
+                    cwd=self.root, transcript=transcript, prompt_id="bug-1")
+                output = gate_output(payload, self.state_dir)
+                self.assertEqual(decision_of(output), "deny")
+                self.assertIn("Root cause", reason_of(output))
 
     def test_bug_denied_when_only_decisions_declared(self):
         transcript = write_transcript(self.tmp.name, [
@@ -639,6 +670,513 @@ class RegressionFailedEcho(unittest.TestCase):
             cwd=self.root, transcript=transcript, session="sess-1", prompt_id="req-1")
         output = gate_output(payload, self.state_dir)
         self.assertEqual(decision_of(output), "deny")
+
+
+class BugFileBudget(GateCase):
+    def setUp(self):
+        super().setUp()
+        self.f2 = write_file(self.root, "src/pricing.ts", "export const p = 1;\n")
+        self.f3 = write_file(self.root, "src/summary.ts", "export const s = 1;\n")
+        self.contest = write_file(self.root, "src/contest.ts", "export const c = 1;\n")
+        self.test_tsx = write_file(self.root, "src/app.test.tsx", "export const t = 1;\n")
+        self.tests_dir = write_file(self.root, "src/__tests__/order.ts", "export const t = 1;\n")
+        self.test_py = write_file(self.root, "tests/test_pricing.py", "x = 1\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-m", "add budget fixtures")
+
+    def _bug_transcript(self, extra_entries=None):
+        entries = [
+            user_entry("tổng sai khi có discount", request="bug-1"),
+            assistant_echo(BUG_DECL_ECHO, request="bug-1"),
+            tool_result(request="bug-1"),
+        ]
+        if extra_entries:
+            entries.extend(extra_entries)
+        return write_transcript(self.tmp.name, entries)
+
+    def _edit_file(self, target, transcript, prompt_id="bug-1", agent_id=""):
+        payload = edit_event(
+            target, old="const submit = () => {};", new="const submit = async () => {};",
+            cwd=self.root, transcript=transcript, session="sess-1", prompt_id=prompt_id)
+        if agent_id:
+            payload["agent_id"] = agent_id
+        return payload
+
+    def test_two_source_files_reedit_and_test_files_allowed_third_source_denied(self):
+        transcript = self._bug_transcript()
+        self.assertNotEqual(decision_of(gate_output(self._edit_file(self.tsx, transcript), self.state_dir)), "deny")
+        self.assertNotEqual(decision_of(gate_output(self._edit_file(self.f2, transcript), self.state_dir)), "deny")
+        # Re-editing an already touched source file stays allowed.
+        self.assertNotEqual(decision_of(gate_output(self._edit_file(self.tsx, transcript), self.state_dir)), "deny")
+        # Test files never count toward the 2-file budget.
+        for test_path in (self.test_tsx, self.tests_dir, self.test_py):
+            self.assertNotEqual(decision_of(gate_output(self._edit_file(test_path, transcript), self.state_dir)), "deny")
+        # 3rd non-test source file is denied.
+        third = gate_output(self._edit_file(self.f3, transcript), self.state_dir)
+        self.assertEqual(decision_of(third), "deny")
+        self.assertIn("2-file budget", reason_of(third))
+        self.assertIn("app.tsx", reason_of(third))
+        self.assertIn("pricing.ts", reason_of(third))
+
+    def test_contest_filename_counts_as_source_not_test(self):
+        transcript = self._bug_transcript()
+        # pricing.ts is the declared cause, so editing it first keeps the budget aligned.
+        self.assertNotEqual(decision_of(gate_output(self._edit_file(self.f2, transcript), self.state_dir)), "deny")
+        self.assertNotEqual(decision_of(gate_output(self._edit_file(self.contest, transcript), self.state_dir)), "deny")
+        third = gate_output(self._edit_file(self.f3, transcript), self.state_dir)
+        self.assertEqual(decision_of(third), "deny")
+
+    def test_same_turn_image_and_interrupt_stay_blocked_text_continuation_lifts_block(self):
+        transcript = self._bug_transcript()
+        self.assertNotEqual(decision_of(gate_output(self._edit_file(self.tsx, transcript), self.state_dir)), "deny")
+        self.assertNotEqual(decision_of(gate_output(self._edit_file(self.f2, transcript), self.state_dir)), "deny")
+        self.assertEqual(decision_of(gate_output(self._edit_file(self.f3, transcript), self.state_dir)), "deny")
+        # Retry in same turn stays denied.
+        self.assertEqual(decision_of(gate_output(self._edit_file(self.f3, transcript), self.state_dir)), "deny")
+        # Image-only or interrupt user entries do not lift the block.
+        img_transcript = self._bug_transcript([
+            image_entry(request="img-1"),
+            user_entry("[Request interrupted by user]", request="int-1"),
+        ])
+        self.assertEqual(
+            decision_of(gate_output(self._edit_file(self.f3, img_transcript, prompt_id="int-1"), self.state_dir)),
+            "deny",
+        )
+        # Explicit user text continuation after the block lifts it.
+        ok_transcript = self._bug_transcript([
+            image_entry(request="img-1"),
+            user_entry("ok", request="ok-1"),
+        ])
+        self.assertNotEqual(
+            decision_of(gate_output(self._edit_file(self.f3, ok_transcript, prompt_id="ok-1"), self.state_dir)),
+            "deny",
+        )
+
+    def test_continuation_before_budget_hit_does_not_preapprove_third_file(self):
+        transcript = self._bug_transcript()
+        self.assertNotEqual(decision_of(gate_output(self._edit_file(self.tsx, transcript), self.state_dir)), "deny")
+        ok_transcript = self._bug_transcript([user_entry("ok", request="ok-1")])
+        self.assertNotEqual(
+            decision_of(gate_output(self._edit_file(self.f2, ok_transcript, prompt_id="ok-1"), self.state_dir)),
+            "deny",
+        )
+        third = gate_output(self._edit_file(self.f3, ok_transcript, prompt_id="ok-1"), self.state_dir)
+        self.assertEqual(decision_of(third), "deny")
+
+    def test_non_bug_request_has_no_two_file_cap(self):
+        transcript = write_transcript(self.tmp.name, [
+            user_entry("update the order form", request="feat-1"),
+            assistant_echo(DECL_ECHO, request="feat-1"),
+            tool_result(request="feat-1"),
+        ])
+        for target in (self.tsx, self.f2, self.f3):
+            out = gate_output(self._edit_file(target, transcript, prompt_id="feat-1"), self.state_dir)
+            self.assertNotEqual(decision_of(out), "deny")
+
+    def test_unlabelled_denied_edit_does_not_consume_budget(self):
+        no_label = write_transcript(self.tmp.name, [user_entry("tổng sai khi có discount", request="bug-1")])
+        self.assertEqual(decision_of(gate_output(self._edit_file(self.tsx, no_label), self.state_dir)), "deny")
+        self.assertEqual(decision_of(gate_output(self._edit_file(self.f2, no_label), self.state_dir)), "deny")
+        # Now declare labels and edit 2 different source files -> both allowed.
+        transcript = self._bug_transcript()
+        self.assertNotEqual(decision_of(gate_output(self._edit_file(self.f2, transcript), self.state_dir)), "deny")
+        self.assertNotEqual(decision_of(gate_output(self._edit_file(self.f3, transcript), self.state_dir)), "deny")
+
+    def test_bash_write_to_third_source_file_denied(self):
+        transcript = self._bug_transcript()
+        self.assertNotEqual(decision_of(gate_output(self._edit_file(self.tsx, transcript), self.state_dir)), "deny")
+        self.assertNotEqual(decision_of(gate_output(self._edit_file(self.f2, transcript), self.state_dir)), "deny")
+        bash_third = gate_output(
+            bash_event("echo 'export const s = 2;' > src/summary.ts", cwd=self.root,
+                       transcript=transcript, session="sess-1", prompt_id="bug-1"),
+            self.state_dir,
+        )
+        self.assertEqual(decision_of(bash_third), "deny")
+        self.assertIn("2-file budget", reason_of(bash_third))
+
+    def test_committed_config_bug_file_budget_raises_cap(self):
+        f4 = write_file(self.root, "src/fourth.ts", "export const q = 1;\n")
+        write_file(self.root, ".fe-kit/config.yaml", "bug_file_budget: 3\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-m", "budget 3")
+        transcript = self._bug_transcript()
+        for target in (self.tsx, self.f2, self.f3):
+            self.assertNotEqual(decision_of(gate_output(self._edit_file(target, transcript), self.state_dir)), "deny")
+        fourth = gate_output(self._edit_file(f4, transcript), self.state_dir)
+        self.assertEqual(decision_of(fourth), "deny")
+        self.assertIn("3-file budget", reason_of(fourth))
+
+    def test_committed_config_bug_file_budget_off_disables_cap(self):
+        write_file(self.root, ".fe-kit/config.yaml", "bug_file_budget: off\n")
+        git(self.root, "add", ".fe-kit/config.yaml")
+        git(self.root, "commit", "-m", "budget off")
+        transcript = self._bug_transcript()
+        for target in (self.tsx, self.f2, self.f3):
+            self.assertNotEqual(decision_of(gate_output(self._edit_file(target, transcript), self.state_dir)), "deny")
+
+    def test_uncommitted_config_bug_file_budget_ignored(self):
+        write_file(self.root, ".fe-kit/config.yaml", "bug_file_budget: off\n")
+        transcript = self._bug_transcript()
+        self.assertNotEqual(decision_of(gate_output(self._edit_file(self.tsx, transcript), self.state_dir)), "deny")
+        self.assertNotEqual(decision_of(gate_output(self._edit_file(self.f2, transcript), self.state_dir)), "deny")
+        third = gate_output(self._edit_file(self.f3, transcript), self.state_dir)
+        self.assertEqual(decision_of(third), "deny")
+
+    def test_invalid_bug_file_budget_fails_closed(self):
+        import project_config
+        for bad in ("0", "-1", "true", "abc"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(project_config.ConfigError):
+                    project_config.parse_config("bug_file_budget: %s\n" % bad)
+        write_file(self.root, ".fe-kit/config.yaml", "bug_file_budget: 0\n")
+        git(self.root, "add", ".fe-kit/config.yaml")
+        git(self.root, "commit", "-m", "invalid budget")
+        transcript = self._bug_transcript()
+        self.assertNotEqual(decision_of(gate_output(self._edit_file(self.tsx, transcript), self.state_dir)), "deny")
+        self.assertNotEqual(decision_of(gate_output(self._edit_file(self.f2, transcript), self.state_dir)), "deny")
+        third = gate_output(self._edit_file(self.f3, transcript), self.state_dir)
+        self.assertEqual(decision_of(third), "deny")
+        self.assertIn("2-file budget", reason_of(third))
+
+
+class BugSignalBreadth(GateCase):
+    """regression C1: real bug reports the stale regexes missed must turn on bug mode.
+    Each prompt gets only the non-bug declaration, so a bug prompt stays denied on Trigger
+    while a non-bug control opens the gate."""
+
+    BUG_PROMPTS = [
+        "bấm lưu không gọi API",
+        "giá bị lệch khi đổi số lượng",
+        "fix crash on submit",
+        "form không cập nhật sau khi lưu",
+        "số lượng ra NaN khi nhập abc",
+    ]
+    NON_BUG_PROMPTS = [
+        "update the order form layout",
+        "đổi màu nút đặt hàng",
+    ]
+
+    def _prompt_transcript(self, prompt):
+        return write_transcript(self.tmp.name, [
+            user_entry(prompt, request="sig-1"),
+            assistant_echo(DECL_ECHO, request="sig-1"),
+            tool_result(request="sig-1"),
+        ])
+
+    def _edit_for(self, transcript):
+        return edit_event(
+            self.tsx, old="const submit = () => {};", new="const submit = async () => {};",
+            cwd=self.root, transcript=transcript, prompt_id="sig-1")
+
+    def test_bug_prompts_require_reproduce_labels(self):
+        for prompt in self.BUG_PROMPTS:
+            with self.subTest(prompt=prompt):
+                output = gate_output(self._edit_for(self._prompt_transcript(prompt)), self.state_dir)
+                self.assertEqual(decision_of(output), "deny")
+                self.assertIn("Trigger", reason_of(output))
+
+    def test_non_bug_prompts_open_without_reproduce_labels(self):
+        for prompt in self.NON_BUG_PROMPTS:
+            with self.subTest(prompt=prompt):
+                output = gate_output(self._edit_for(self._prompt_transcript(prompt)), self.state_dir)
+                self.assertNotEqual(decision_of(output), "deny")
+
+
+class BugFollowupSteering(GateCase):
+    """regression C2: a steering reply like "không, đừng sửa file c.ts" continues the bug
+    request instead of opening a new one that forgets bug mode and its labels."""
+
+    def setUp(self):
+        super().setUp()
+        self.f2 = write_file(self.root, "src/pricing.ts", "export const p = 1;\n")
+        self.f3 = write_file(self.root, "src/summary.ts", "export const s = 1;\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-m", "budget fixtures")
+
+    def _transcript(self, extra=None):
+        entries = [
+            user_entry("tổng sai khi có discount", request="bug-1"),
+            assistant_echo(BUG_DECL_ECHO, request="bug-1"),
+            tool_result(request="bug-1"),
+        ]
+        if extra:
+            entries.extend(extra)
+        return write_transcript(self.tmp.name, entries)
+
+    def _edit(self, target, transcript, prompt_id="steer-1"):
+        return edit_event(
+            target, old="const submit = () => {};", new="const submit = async () => {};",
+            cwd=self.root, transcript=transcript, session="sess-1", prompt_id=prompt_id)
+
+    def test_steering_keeps_labels_and_budget(self):
+        base = self._transcript()
+        self.assertNotEqual(decision_of(gate_output(self._edit(self.tsx, base, prompt_id="bug-1"), self.state_dir)), "deny")
+        self.assertNotEqual(decision_of(gate_output(self._edit(self.f2, base, prompt_id="bug-1"), self.state_dir)), "deny")
+        steered = self._transcript([
+            user_entry("không, đừng sửa file c.ts, chỉ sửa 1-2 file thôi", request="steer-1"),
+        ])
+        # Labels of the bug request still count after the steering message.
+        self.assertNotEqual(decision_of(gate_output(self._edit(self.tsx, steered), self.state_dir)), "deny")
+        # Bug mode survived: the third source file still hits the 2-file budget.
+        third = gate_output(self._edit(self.f3, steered), self.state_dir)
+        self.assertEqual(decision_of(third), "deny")
+        self.assertIn("2-file budget", reason_of(third))
+
+
+class BashMultiFileBudget(GateCase):
+    """regression C3: one Bash command writing several source files counts every file,
+    not just the first one write_target() happens to return."""
+
+    def setUp(self):
+        super().setUp()
+        self.f2 = write_file(self.root, "src/pricing.ts", "export const p = 1;\n")
+        self.f3 = write_file(self.root, "src/summary.ts", "export const s = 1;\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-m", "budget fixtures")
+        self.transcript = write_transcript(self.tmp.name, [
+            user_entry("tổng sai khi có discount", request="bug-1"),
+            assistant_echo(BUG_DECL_ECHO, request="bug-1"),
+            tool_result(request="bug-1"),
+        ])
+
+    def _bash(self, command):
+        return bash_event(command, cwd=self.root, transcript=self.transcript,
+                          session="sess-1", prompt_id="bug-1")
+
+    def _edit(self, target):
+        return edit_event(
+            target, old="const submit = () => {};", new="const submit = async () => {};",
+            cwd=self.root, transcript=self.transcript, session="sess-1", prompt_id="bug-1")
+
+    def test_two_file_bash_write_then_third_edit_denied(self):
+        first = gate_output(self._bash("echo a > src/app.tsx && echo b > src/pricing.ts"), self.state_dir)
+        self.assertNotEqual(decision_of(first), "deny")
+        third = gate_output(self._edit(self.f3), self.state_dir)
+        self.assertEqual(decision_of(third), "deny")
+        self.assertIn("2-file budget", reason_of(third))
+
+    def test_three_file_bash_write_denied_at_once(self):
+        output = gate_output(
+            self._bash("echo a > src/app.tsx && echo b > src/pricing.ts && echo c > src/summary.ts"),
+            self.state_dir)
+        self.assertEqual(decision_of(output), "deny")
+        self.assertIn("2-file budget", reason_of(output))
+        self.assertIn("summary.ts", reason_of(output))
+
+
+class SubagentSharedBudget(GateCase):
+    """regression C4: a subagent must not get a fresh 2-file budget of its own;
+    the cap counts every non-test source file of the whole request."""
+
+    def setUp(self):
+        super().setUp()
+        self.f2 = write_file(self.root, "src/pricing.ts", "export const p = 1;\n")
+        self.f3 = write_file(self.root, "src/summary.ts", "export const s = 1;\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-m", "budget fixtures")
+        self.transcript = write_transcript(self.tmp.name, [
+            user_entry("tổng sai khi có discount", request="bug-1"),
+            assistant_echo(BUG_DECL_ECHO, request="bug-1"),
+            tool_result(request="bug-1"),
+        ])
+
+    def _edit(self, target, agent_id=""):
+        payload = edit_event(
+            target, old="const submit = () => {};", new="const submit = async () => {};",
+            cwd=self.root, transcript=self.transcript, session="sess-1", prompt_id="bug-1")
+        if agent_id:
+            payload["agent_id"] = agent_id
+        return payload
+
+    def test_subagent_third_file_denied(self):
+        self.assertNotEqual(decision_of(gate_output(self._edit(self.tsx), self.state_dir)), "deny")
+        self.assertNotEqual(decision_of(gate_output(self._edit(self.f2), self.state_dir)), "deny")
+        sub = gate_output(self._edit(self.f3, agent_id="agent-9"), self.state_dir)
+        self.assertEqual(decision_of(sub), "deny")
+        self.assertIn("2-file budget", reason_of(sub))
+
+    def test_subagent_reedit_of_main_file_allowed(self):
+        self.assertNotEqual(decision_of(gate_output(self._edit(self.tsx), self.state_dir)), "deny")
+        self.assertNotEqual(decision_of(gate_output(self._edit(self.f2), self.state_dir)), "deny")
+        sub = gate_output(self._edit(self.tsx, agent_id="agent-9"), self.state_dir)
+        self.assertNotEqual(decision_of(sub), "deny")
+
+
+class RootCauseAlignment(GateCase):
+    """regression C5: when the declared Root cause names a real repo file and the fix fills
+    its budget without touching it, the edit is blocked until the fix reaches the cause."""
+
+    def setUp(self):
+        super().setUp()
+        self.f2 = write_file(self.root, "src/pricing.ts", "export const p = 1;\n")
+        self.f3 = write_file(self.root, "src/summary.ts", "export const s = 1;\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-m", "alignment fixtures")
+        self.transcript = write_transcript(self.tmp.name, [
+            user_entry("tổng sai khi có discount", request="bug-1"),
+            assistant_echo(BUG_DECL_ECHO, request="bug-1"),
+            tool_result(request="bug-1"),
+        ])
+
+    def _edit(self, target):
+        return edit_event(
+            target, old="const submit = () => {};", new="const submit = async () => {};",
+            cwd=self.root, transcript=self.transcript, session="sess-1", prompt_id="bug-1")
+
+    def test_budget_fill_without_root_cause_file_blocked(self):
+        self.assertNotEqual(decision_of(gate_output(self._edit(self.tsx), self.state_dir)), "deny")
+        second = gate_output(self._edit(self.f3), self.state_dir)
+        self.assertEqual(decision_of(second), "deny")
+        self.assertIn("Root cause alignment", reason_of(second))
+
+    def test_fix_reaches_root_cause_file_after_block(self):
+        self.assertNotEqual(decision_of(gate_output(self._edit(self.tsx), self.state_dir)), "deny")
+        self.assertEqual(decision_of(gate_output(self._edit(self.f3), self.state_dir)), "deny")
+        allowed = gate_output(self._edit(self.f2), self.state_dir)
+        self.assertNotEqual(decision_of(allowed), "deny")
+
+    def test_declared_file_edited_within_budget_passes(self):
+        self.assertNotEqual(decision_of(gate_output(self._edit(self.f2), self.state_dir)), "deny")
+        self.assertNotEqual(decision_of(gate_output(self._edit(self.tsx), self.state_dir)), "deny")
+
+
+class TestDirExemption(GateCase):
+    """regression C6: `test`/`spec` dirs exempt the budget only at the repo root;
+    a product feature folder named src/test keeps counting as source."""
+
+    def setUp(self):
+        super().setUp()
+        self.f2 = write_file(self.root, "src/pricing.ts", "export const p = 1;\n")
+        self.f3 = write_file(self.root, "src/summary.ts", "export const s = 1;\n")
+        self.root_test = write_file(self.root, "test/util.ts", "export const t = 1;\n")
+        self.feature_test = write_file(self.root, "src/test/widget.ts", "export const w = 1;\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-m", "test dir fixtures")
+        self.transcript = write_transcript(self.tmp.name, [
+            user_entry("tổng sai khi có discount", request="bug-1"),
+            assistant_echo(BUG_DECL_ECHO, request="bug-1"),
+            tool_result(request="bug-1"),
+        ])
+
+    def _edit(self, target):
+        return edit_event(
+            target, old="const submit = () => {};", new="const submit = async () => {};",
+            cwd=self.root, transcript=self.transcript, session="sess-1", prompt_id="bug-1")
+
+    def test_root_test_dir_exempt_but_src_test_dir_counts(self):
+        # pricing.ts is the declared cause, so it opens the fix and keeps alignment.
+        self.assertNotEqual(decision_of(gate_output(self._edit(self.f2), self.state_dir)), "deny")
+        # test/ at the repo root is exempt and never consumes the budget.
+        self.assertNotEqual(decision_of(gate_output(self._edit(self.root_test), self.state_dir)), "deny")
+        # src/test/widget.ts is product code, so it is the 2nd file and fills the budget.
+        self.assertNotEqual(decision_of(gate_output(self._edit(self.feature_test), self.state_dir)), "deny")
+        third = gate_output(self._edit(self.f3), self.state_dir)
+        self.assertEqual(decision_of(third), "deny")
+        self.assertIn("2-file budget", reason_of(third))
+
+
+class RootCauseLocatorRequired(GateCase):
+    """regression C7: a Root cause without a file or symbol locator is not a root cause."""
+
+    def test_vague_root_cause_denied(self):
+        transcript = write_transcript(self.tmp.name, [
+            user_entry("tổng sai khi có discount", request="bug-1"),
+            assistant_echo(BUG_DECL_NO_ROOT_CAUSE + ' "Root cause: state is wrong"', request="bug-1"),
+            tool_result(request="bug-1"),
+        ])
+        payload = edit_event(
+            self.tsx, old="const submit = () => {};", new="const submit = async () => {};",
+            cwd=self.root, transcript=transcript, prompt_id="bug-1")
+        output = gate_output(payload, self.state_dir)
+        self.assertEqual(decision_of(output), "deny")
+        self.assertIn("Root cause", reason_of(output))
+
+    def test_symbol_locator_root_cause_accepted(self):
+        transcript = write_transcript(self.tmp.name, [
+            user_entry("tổng sai khi có discount", request="bug-1"),
+            assistant_echo(BUG_DECL_ECHO, request="bug-1"),
+            tool_result(request="bug-1"),
+        ])
+        payload = edit_event(
+            self.tsx, old="const submit = () => {};", new="const submit = async () => {};",
+            cwd=self.root, transcript=transcript, prompt_id="bug-1")
+        output = gate_output(payload, self.state_dir)
+        self.assertNotEqual(decision_of(output), "deny")
+
+
+class CommitGateBugTest(unittest.TestCase):
+    """regression C8: a commit in a bug-fix session must carry a staged regression test
+    (or state 'no test runner' in the handoff)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = os.path.join(self.tmp.name, "repo")
+        make_repo(self.root)
+        self.state_dir = os.path.join(self.tmp.name, "state")
+        self.transcript = write_transcript(self.tmp.name, [
+            user_entry("tổng sai khi có discount", request="bug-1"),
+        ])
+
+    def _handoff(self, extra_names=(), note=""):
+        names = ["app.ts"] + list(extra_names)
+        lines = [
+            "# Handoff",
+            "## Logic", "%s holds the fix." % names[0],
+            "## Implementation", " ".join(names) + " changed.",
+            "## Decisions", "%s: feature-local." % names[0],
+            "## Debug without AI", "Read %s." % names[0],
+            "## Risks", "%s risk note." % names[0],
+            "## Q&A", "%s naming confirmed." % names[0],
+        ]
+        if note:
+            lines.append(note)
+        lines.append("")
+        write_file(self.root, ".fe-kit/handoff.md", "\n".join(lines))
+
+    def _approve(self):
+        subprocess.run(
+            [sys.executable, HANDOFF, "approve", "--root", self.root],
+            capture_output=True, text=True)
+
+    def _commit_output(self):
+        return gate_output(
+            bash_event("git commit -m x", cwd=self.root, transcript=self.transcript),
+            self.state_dir)
+
+    def test_bug_commit_without_test_file_denied(self):
+        stage_source(self.root)
+        self._handoff()
+        self._approve()
+        output = self._commit_output()
+        self.assertEqual(decision_of(output), "deny")
+        self.assertIn("unit test", reason_of(output))
+
+    def test_bug_commit_with_test_file_allowed(self):
+        stage_source(self.root)
+        write_file(self.root, "app.test.ts", "export const t = 1;\n")
+        git(self.root, "add", "app.test.ts")
+        self._handoff(extra_names=["app.test.ts"])
+        self._approve()
+        output = self._commit_output()
+        self.assertNotEqual(decision_of(output), "deny")
+
+    def test_bug_commit_no_test_runner_note_allowed(self):
+        stage_source(self.root)
+        self._handoff(note="no test runner in this repo")
+        self._approve()
+        output = self._commit_output()
+        self.assertNotEqual(decision_of(output), "deny")
+
+    def test_non_bug_commit_needs_no_test_file(self):
+        stage_source(self.root)
+        self._handoff()
+        self._approve()
+        feature = write_transcript(self.tmp.name, [user_entry("update the order form", request="feat-1")])
+        output = gate_output(
+            bash_event("git commit -m x", cwd=self.root, transcript=feature),
+            self.state_dir)
+        self.assertNotEqual(decision_of(output), "deny")
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ Pick one playbook. Read that file from this skill directory. On omp, use `skill:
 | Task | Playbook |
 |---|---|
 | New component, page, form, or hook | `playbooks/new-ui.md` |
+| End-to-end legacy screen or cluster rewrite (spec + UI image + CR → design → sliced build → runtime parity → review) | `playbooks/legacy-screen-flow.md` |
 | Wrong behavior, a wrong value, a broken flow, or a symptom report | `playbooks/fix-bug.md` |
 | A diff the user asks to review, frontend or not. The author does not run this. | `playbooks/review-diff.md` |
 | A diff that adds or changes tested behaviour, or rewrites logic that replaces an older implementation | `playbooks/review-invariants.md` |

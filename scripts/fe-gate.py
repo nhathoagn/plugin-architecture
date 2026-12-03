@@ -979,11 +979,25 @@ def declare_command(bug_edit):
                   '"Root cause: <upstream file:symbol causing Actual>"']
     return "echo " + " ".join(parts)
 
+if name == "PreToolUse" and tool_name == "Read":
+    # Claude Code shows every deny as "hook error", so the reminder comes at Read, before the edit.
+    if GATED_EXT_RE.search(path) and (gate_scope is None or gate_scope.in_scope(full_path, cwd)):
+        read_bug = user_is_bug(event.get("transcript_path") or "")
+        if not gate_open(read_bug):
+            note = (
+                "fe-kit: before the first edit of %s in this request, run this declaration once, "
+                "with each <...> replaced by a real value: %s . Without it, fe-kit denies the edit."
+                % (os.path.basename(path), declare_command(read_bug))
+            )
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": note}}))
+    sys.exit(0)
+
 bug_edit = gated_view and not conflict_edit() and user_is_bug(event.get("transcript_path") or "")
 if name == "PreToolUse" and gated_view and not gate_open_after_flush(bug_edit):
     # The command comes first, because an agent follows "run X" more reliably than "write text".
     reason = (
-        "Blocked. Run this Bash command with each <...> replaced by a real value, then retry the same edit: "
+        "fe-kit: declare labels first. This is a required fe-kit step, not a plugin error. "
+        "Run this Bash command with each <...> replaced by a real value, then retry the same edit: "
         + declare_command(bug_edit) + " . "
     )
     if bug_edit:

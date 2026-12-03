@@ -1179,5 +1179,86 @@ class CommitGateBugTest(unittest.TestCase):
         self.assertNotEqual(decision_of(output), "deny")
 
 
+def read_event(file_path, cwd="", transcript="", session="", prompt_id="req-1"):
+    return {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Read",
+        "tool_input": {"file_path": file_path},
+        "cwd": cwd,
+        "session_id": session,
+        "transcript_path": transcript,
+        "prompt_id": prompt_id,
+    }
+
+
+class DenyWording(GateCase):
+    """The host prefixes a deny with "hook error", so the reason must say it is a required step."""
+
+    def test_deny_reason_opens_as_fe_kit_step(self):
+        reason = reason_of(gate_output(self.edit(), self.state_dir))
+        self.assertTrue(reason.startswith("fe-kit"), reason)
+
+    def test_deny_reason_says_not_a_plugin_error(self):
+        reason = reason_of(gate_output(self.edit(), self.state_dir))
+        self.assertIn("not a plugin error", reason)
+
+    def test_deny_reason_does_not_open_with_blocked(self):
+        reason = reason_of(gate_output(self.edit(), self.state_dir))
+        self.assertFalse(reason.startswith("Blocked"), reason)
+
+
+class ReadReminder(GateCase):
+    """A Read of a gated file reminds the agent to declare, so the later edit is not denied."""
+
+    def read(self, path=None, transcript=None):
+        return read_event(
+            path or self.tsx, cwd=self.root,
+            transcript=self.transcript if transcript is None else transcript,
+            session="sess-1")
+
+    def test_read_without_labels_reminds_with_echo(self):
+        output = gate_output(self.read(), self.state_dir)
+        self.assertIn("echo", output.get("additionalContext") or "")
+        self.assertIn("Runtime owner", output.get("additionalContext") or "")
+
+    def test_read_never_denies(self):
+        output = gate_output(self.read(), self.state_dir)
+        self.assertEqual(decision_of(output), "")
+
+    def test_read_with_labels_is_silent(self):
+        transcript = write_transcript(self.tmp.name, [
+            user_entry("update the order form"),
+            assistant_echo(DECL_ECHO),
+            tool_result(),
+        ])
+        output = gate_output(self.read(transcript=transcript), self.state_dir)
+        self.assertEqual(output, {})
+
+    def test_read_of_non_source_is_silent(self):
+        path = write_file(self.root, "notes.txt", "hello\n")
+        output = gate_output(self.read(path=path), self.state_dir)
+        self.assertEqual(output, {})
+
+    def test_read_does_not_inject_rule_bundle(self):
+        context = gate_output(self.read(), self.state_dir).get("additionalContext") or ""
+        self.assertNotIn("skill://fe-kit", context)
+
+    def test_bug_request_read_names_bug_labels(self):
+        transcript = write_transcript(
+            self.tmp.name, [user_entry("tổng sai khi có discount", request="bug-1")])
+        payload = self.read(transcript=transcript)
+        payload["prompt_id"] = "bug-1"
+        context = gate_output(payload, self.state_dir).get("additionalContext") or ""
+        self.assertIn("Trigger", context)
+
+
+class HookMatcher(unittest.TestCase):
+    def test_claude_pre_tool_use_matches_read(self):
+        with open(os.path.join(PLUGIN_ROOT, "hooks", "hooks.json"), encoding="utf-8") as handle:
+            hooks = json.load(handle)["hooks"]["PreToolUse"]
+        matchers = [entry.get("matcher") or "" for entry in hooks]
+        self.assertTrue(any("Read" in matcher.split("|") for matcher in matchers), matchers)
+
+
 if __name__ == "__main__":
     unittest.main()

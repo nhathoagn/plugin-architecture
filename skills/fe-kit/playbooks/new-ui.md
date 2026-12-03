@@ -10,5 +10,7 @@ Use this when the task adds a component, page, form, or hook.
 6. Read `references/audit.md` when the new UI owns data or an action. Fill the Operational flow, Error handling, and Extension rows before you write the code, and every row after the last edit. Otherwise write `n/a` for the Audit section and say why.
 7. Read `references/feature-isolation.md` when the new UI adds behavior to an existing screen, feature, or shared component. Fill its table before you write code. Otherwise (a brand-new standalone screen) write `n/a` for Feature Isolation and say why; guarantee 3 (separation) still applies.
 8. Read `references/external.md`. For a match, read the installed skill file, or fetch it per that file. If none match, write `n/a` under Departures / Notes and name the skip.
+9. **Validation & Error State Matrix:** For any form with validation or confirm dialogs, record a compact matrix (`field × trigger × FE/BE owner × error surface/title × UI side-effect`) before the first edit.
+10. **Shared-UI Blast Radius check:** Before modifying a shared component (`components/` or `components/ui/`) to serve one screen, verify whether an existing prop/hook already solves it and grep all callers to record the blast radius.
 
 Edit gate: declare `Runtime owner:`, `Decision:`, and `Interface depth:` before the first edit of a source file the gate covers, as `rules/fe-implementation.md` says — not only `.tsx`; the gate also covers `.ts`, `.jsx`, `.js`, `.mjs`, `.cjs`, `.vue`, `.svelte`, `.astro`, `.mdx`, and the other source languages.

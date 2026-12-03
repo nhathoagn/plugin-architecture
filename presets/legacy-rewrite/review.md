@@ -6,6 +6,22 @@ description: Review rules for a project that rewrites an old system. Read when `
 
 The project config names the old-system source in `legacy.source` and the change requests in `legacy.cr`.
 
+## Preconditions (before spawning reviewers)
+
+Run by the main session before fanning out (never inside a subagent reviewer):
+
+- **Necessary (must have before review):**
+  - Clear diff scope (`BASE..HEAD`, `--staged`, or file list).
+  - Legacy reference (`legacy.source` or extracted screen spec in `legacy.cr`); if both are missing, stop and report.
+  - Gate results (`gate:` commands + exit codes), or an explicit note of what was not run.
+- **Sufficient (ask the user once before fan-out if the diff touches these and they were not provided):**
+  - **UI design image** (Figma/screenshot) when the diff changes UI layout, labels, columns, or form structure.
+  - **Original CR source** (Excel/doc/text) when the diff contains `@cr` tags, alters legacy behavior/labels, or the screen spec lacks a finalized `cr:` block.
+  - **Runtime parity / browser check evidence** when the diff changes form validation, confirm flows, `onBlur`/`onChange` handlers, or SQL/data sources.
+- **Ask once, never silently skip:** List all missing items in one short message and wait. If the user says to skip (e.g., "bỏ qua" / "review theo repo"), pass that scope note to reviewers and record every skipped input in one line under `Kết luận`.
+
+## Review rules
+
 - The old system is the business source. A behavior that matches the old system, with no change request against it, is not a finding. Do not report it. Say it only when the user asks.
 - A behavior that differs from the old system, with no change request that names it, is a finding. Quote the old-system line and the new line.
 - A change request wins over the old system. Quote the change-request entry.

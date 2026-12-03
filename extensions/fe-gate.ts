@@ -310,13 +310,53 @@ function parseOutcome(payload: GatePayload, code: number | null, stdout: string,
   return { kind: "pass" };
 }
 
+function lookupInPath(exe: string): string | undefined {
+  for (const dir of (process.env["PATH"] ?? "").split(path.delimiter)) {
+    if (!dir) continue;
+    for (const suffix of process.platform === "win32" ? [".exe", ""] : [""]) {
+      const candidate = path.join(dir, exe + suffix);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+  return undefined;
+}
+
+// Git for Windows puts cmd\git.exe on PATH but keeps sh.exe in bin\, so a bare "sh" spawn fails
+// in processes launched outside a shell (omp, editors) and the gate fails open.
+function resolveShOnWindows(): string {
+  const inPath = lookupInPath("sh");
+  if (inPath) return inPath;
+  const git = lookupInPath("git");
+  if (git) {
+    const gitDir = path.dirname(git);
+    const candidates = [
+      path.join(gitDir, "sh.exe"),
+      path.join(path.dirname(gitDir), "bin", "sh.exe"),
+      path.join(path.dirname(gitDir), "usr", "bin", "sh.exe"),
+    ];
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+  const localAppData = process.env["LOCALAPPDATA"];
+  const wellKnown = [
+    localAppData ? path.join(localAppData, "Programs", "Git", "bin", "sh.exe") : "",
+    "C:\\Program Files\\Git\\bin\\sh.exe",
+    "C:\\Program Files (x86)\\Git\\bin\\sh.exe",
+  ];
+  for (const candidate of wellKnown) {
+    if (candidate && fs.existsSync(candidate)) return candidate;
+  }
+  return "sh";
+}
+
 function runGate(payload: GatePayload): Promise<GateOutcome> {
   const { promise, resolve } = Promise.withResolvers<GateOutcome>();
   // Windows cannot run a .sh file directly, so the spawn failed and the gate always passed. Run it through sh,
   // with forward slashes: fe-gate.sh finds its folder with ${0%/*}, which does not split a backslash path.
   const child =
     process.platform === "win32"
-      ? spawn("sh", [GATE_SCRIPT.replaceAll("\\", "/")], { stdio: ["pipe", "pipe", "pipe"] })
+      ? spawn(resolveShOnWindows(), [GATE_SCRIPT.replaceAll("\\", "/")], { stdio: ["pipe", "pipe", "pipe"] })
       : spawn(GATE_SCRIPT, { stdio: ["pipe", "pipe", "pipe"] });
   let settled = false;
   // Fail open: a gate that never answers must not block the session.

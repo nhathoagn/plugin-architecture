@@ -23,7 +23,7 @@ When docs are incomplete:
 Explicitly separate. Do not collapse into a single answer.
 
 - Runtime owner. Where the behavior currently appears.
-- First-fix owner. Where to patch first if the product is wrong now.
+- First-fix owner. For a bug fix, the upstream producer or invariant owner where the wrong value or rule originates — NOT a downstream UI or consumer layer that only displays or forwards it, unless that runtime layer is itself the sole owner of the broken logic.
 - Canonical long-term owner. Where it should live.
 - Competing owners that are wrong.
 - Cleanup direction. Required when current placement is wrong.
@@ -69,6 +69,6 @@ Translate these into the repo's real folder and module names before recommending
 ## Common Judgments
 
 - "Who should decide this for all future interfaces?" Usually the domain or application layer, a narrow domain module, or shared core. Not UI or page.
-- "Where do I patch this bug first so the product stops doing the wrong thing?" That may still be the current runtime layer (first-fix owner).
+- "Where do I patch this bug first so the product stops doing the wrong thing?" At the upstream producer or invariant owner (`First-fix owner`), not at a downstream consumer or display layer unless that consumer is the sole owner of the broken rule.
 - "Who owns the wire shape or payload type?" Usually shared core or generated types, not the feature UI.
 - "Who owns vendor-specific behavior?" The relevant adapter, but only for adapter behavior, not canonical product policy.

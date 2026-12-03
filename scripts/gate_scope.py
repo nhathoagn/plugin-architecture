@@ -172,3 +172,28 @@ def in_scope(full_path, project=None):
         if _verdict(root, full_path, needs_config=not governs):
             return True
     return False
+
+
+def bug_file_budget(full_path, project=None, default=project_config.DEFAULT_BUG_FILE_BUDGET):
+    """Committed `bug_file_budget` from `.fe-kit/config.yaml` at HEAD, or `default` when unset/invalid."""
+    try:
+        resolved = os.path.realpath(full_path)
+    except OSError:
+        resolved = os.path.abspath(full_path)
+    roots = _repo_chain(resolved)
+    if not roots:
+        return default
+    proj_root = _project_repo(project)
+    for index, root in enumerate(roots):
+        governs = index == 0 or (proj_root is not None and _inside(root, proj_root))
+        try:
+            relative = project_config.normalize(root, resolved)
+            folder = _config_dir(root, os.path.dirname(relative))
+            if folder is None:
+                if not governs:
+                    continue
+                return default
+            return _config(root, folder)["bug_file_budget"]
+        except project_config.ConfigError:
+            return default
+    return default

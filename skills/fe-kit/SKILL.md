@@ -206,6 +206,7 @@ Files in scope:
 - Never place code in a layer that does not own the responsibility.
 - Never import upward. Shared and domain code must not import from features or pages.
 - Prefer the smallest understandable change that keeps ownership correct.
+- On a bug fix, declare `Root cause:` (the upstream producer/rule, not a downstream consumer) and keep the fix within 2 non-test source files; stop and ask the user before touching a 3rd non-test source file.
 - If the existing codebase is inconsistent, follow the canonical owner, not the nearest bad example.
 - Do not leave loading, error, or empty states unhandled when the component owns data or an action.
 - Do not use vague file or component names. The name reflects the responsibility.

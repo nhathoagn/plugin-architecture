@@ -28,13 +28,13 @@ Agent định sửa file. Gate chặn:
 ```text
 ⛔ blocked — Blocked. Run this Bash command with each <...> replaced by a real value,
 then retry the same edit: echo "Runtime owner: <the component or hook that runs
-order-detail.tsx>" "Decision: <reuse|extend|feature-local|shared|n/a>" "Trigger: <steps>" ...
+order-detail.tsx>" "Decision: <reuse|extend|feature-local|shared|n/a>" "Interface depth: <designed|unchanged>" "Trigger: <steps>" ... "Root cause: <upstream file:symbol causing Actual>"
 ```
 
 Agent chạy lệnh đó với giá trị thật:
 
 ```bash
-echo "Runtime owner: OrderForm" "Decision: reuse"   "Trigger: đơn tạo lúc 23:30 hiện ngày hôm sau"   "Expected: hiện đúng ngày tạo theo giờ máy"   "Actual: lệch một ngày với đơn tạo sau 17:00 UTC"
+echo "Runtime owner: OrderForm" "Decision: reuse" "Interface depth: unchanged" "Trigger: đơn tạo lúc 23:30 hiện ngày hôm sau" "Expected: hiện đúng ngày tạo theo giờ máy" "Actual: lệch một ngày với đơn tạo sau 17:00 UTC" "Root cause: order-date.ts:formatOrderDate parses local timestamp as UTC"
 ```
 
 Gate đọc nhãn từ chính lệnh Bash đó và lưu theo session và request. Sửa lần này đi qua.

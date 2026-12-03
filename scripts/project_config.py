@@ -20,8 +20,9 @@ import yaml_subset
 
 CONFIG_PATH = ".fe-kit/config.yaml"
 DEFAULT_SPEC_DIRS = ["docs", "specs", ".scratch"]
+DEFAULT_BUG_FILE_BUDGET = 2
 LIST_KEYS = ("presets", "always_read", "spec_dirs", "gate", "exclude", "scope")
-KNOWN_KEYS = {"version", "rules", "legacy", "handoff"} | set(LIST_KEYS)
+KNOWN_KEYS = {"version", "rules", "legacy", "handoff", "bug_file_budget"} | set(LIST_KEYS)
 HANDOFF_MODES = ("required", "off")
 PRESET_FILES = {"review": ["review.md"], "author": ["design.md"], "all": ["design.md", "review.md"]}
 RULE_NAMES = ("AGENTS.md", "CLAUDE.md")
@@ -135,6 +136,13 @@ def parse_config(text):
     if handoff not in HANDOFF_MODES:
         raise ConfigError("`handoff` must be `required` or `off`")
     config["handoff"] = handoff
+    raw_budget = data.get("bug_file_budget", DEFAULT_BUG_FILE_BUDGET)
+    if raw_budget is False or raw_budget == "off":
+        config["bug_file_budget"] = None
+    elif isinstance(raw_budget, int) and not isinstance(raw_budget, bool) and raw_budget >= 1:
+        config["bug_file_budget"] = raw_budget
+    else:
+        raise ConfigError("`bug_file_budget` must be a positive integer or `off`")
     for pattern in config["exclude"] + config["scope"]:
         glob_regex(pattern)
     return config, warnings

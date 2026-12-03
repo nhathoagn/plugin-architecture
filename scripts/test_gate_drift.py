@@ -17,6 +17,10 @@ DEVIN_GATE = os.path.join(ROOT, "scripts", "devin_gate.py")
 TSX = "export function A(){ return <div>x</div> }\n"
 DECL_ECHO = ('echo "Runtime owner: OrderForm" "Decision: extend" '
              '"Interface depth: unchanged"')
+BUG_NO_ROOT_ECHO = ('echo "Runtime owner: OrderForm" "Decision: extend" '
+                    '"Interface depth: unchanged" "Trigger: apply discount" '
+                    '"Expected: 90" "Actual: 100"')
+BUG_FULL_ECHO = BUG_NO_ROOT_ECHO + ' "Root cause: pricing.ts:applyDiscount skips discount"'
 
 
 def git(root, *args):
@@ -138,6 +142,202 @@ class GateDriftBehavior(unittest.TestCase):
         devin = run(DEVIN_GATE, devin_edit(self.target, self.root), self.state)
         self.assertFalse(fe_denied(fe), fe.stdout + fe.stderr)
         self.assertFalse(devin_blocked(devin), devin.stdout + devin.stderr)
+
+    def test_bug_missing_root_cause_blocked_on_both_hosts(self):
+        labels = ("Runtime owner: OrderForm\nDecision: extend\nInterface depth: unchanged\n"
+                  "Trigger: apply discount\nExpected: 90\nActual: 100")
+        transcript = write_transcript(self.tmp.name, [user_entry("tổng sai khi có discount\n" + labels)])
+        fe = run(FE_GATE, fe_edit(self.target, self.root, transcript), self.state)
+        run(DEVIN_GATE, devin_payload("UserPromptSubmit", prompt="tổng sai khi có discount\n" + labels), self.state)
+        devin = run(DEVIN_GATE, devin_edit(self.target, self.root), self.state)
+        self.assertTrue(fe_denied(fe), fe.stdout + fe.stderr)
+        self.assertTrue(devin_blocked(devin), devin.stdout + devin.stderr)
+        self.assertIn("Root cause", fe.stdout)
+        self.assertIn("Root cause", devin.stdout)
+
+    def test_bug_two_file_budget_and_continuation_on_both_hosts(self):
+        f2 = os.path.join(self.root, "src", "pricing.ts")
+        f3 = os.path.join(self.root, "src", "summary.ts")
+        ftest = os.path.join(self.root, "src", "app.test.tsx")
+        for p in (f2, f3, ftest):
+            with open(p, "w", encoding="utf-8") as handle:
+                handle.write("export const x = 1;\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-m", "more files")
+
+        labels = ("Runtime owner: OrderForm\nDecision: extend\nInterface depth: unchanged\n"
+                  "Trigger: apply discount\nExpected: 90\nActual: 100\n"
+                  "Root cause: pricing.ts:applyDiscount skips discount")
+        transcript = write_transcript(self.tmp.name, [user_entry("tổng sai khi có discount\n" + labels)])
+        run(DEVIN_GATE, devin_payload("UserPromptSubmit", prompt="tổng sai khi có discount\n" + labels), self.state)
+
+        for allowed_file in (self.target, f2, ftest):
+            self.assertFalse(fe_denied(run(FE_GATE, fe_edit(allowed_file, self.root, transcript), self.state)))
+            self.assertFalse(devin_blocked(run(DEVIN_GATE, devin_edit(allowed_file, self.root), self.state)))
+
+        fe_third = run(FE_GATE, fe_edit(f3, self.root, transcript), self.state)
+        devin_third = run(DEVIN_GATE, devin_edit(f3, self.root), self.state)
+        self.assertTrue(fe_denied(fe_third), fe_third.stdout)
+        self.assertTrue(devin_blocked(devin_third), devin_third.stdout)
+
+        # Explicit continuation lifts the block on both hosts.
+        ok_transcript = write_transcript(self.tmp.name, [
+            user_entry("tổng sai khi có discount\n" + labels),
+            user_entry("ok", request="req-2"),
+        ])
+        fe_ok = fe_edit(f3, self.root, ok_transcript)
+        fe_ok["prompt_id"] = "req-2"
+        self.assertFalse(fe_denied(run(FE_GATE, fe_ok, self.state)))
+
+        run(DEVIN_GATE, devin_payload("UserPromptSubmit", prompt="ok"), self.state)
+        self.assertFalse(devin_blocked(run(DEVIN_GATE, devin_edit(f3, self.root), self.state)))
+
+    def test_devin_apply_patch_three_files_blocked(self):
+        for name in ("a.ts", "b.ts", "c.ts"):
+            with open(os.path.join(self.root, "src", name), "w", encoding="utf-8") as handle:
+                handle.write("export const x = 1;\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-m", "three files")
+        labels = ("Runtime owner: OrderForm\nDecision: extend\nInterface depth: unchanged\n"
+                  "Trigger: apply discount\nExpected: 90\nActual: 100\n"
+                  "Root cause: a.ts:calc skips discount")
+        run(DEVIN_GATE, devin_payload("UserPromptSubmit", prompt="tổng sai khi có discount\n" + labels), self.state)
+        patch = "\n".join([
+            "*** Update File: src/a.ts",
+            "*** Update File: src/b.ts",
+            "*** Update File: src/c.ts",
+        ])
+        res = run(DEVIN_GATE, devin_payload("PreToolUse", tool="apply_patch",
+                                          tool_input={"patch": patch, "workdir": self.root}), self.state)
+        self.assertTrue(devin_blocked(res), res.stdout)
+        self.assertIn("2-file budget", res.stdout)
+
+    def test_exec_multi_file_write_counts_every_file(self):
+        """regression C3 parity: an exec command writing two source files must fill the
+        budget even though write_target() only names the first one."""
+        for name in ("a.ts", "b.ts", "c.ts"):
+            with open(os.path.join(self.root, "src", name), "w", encoding="utf-8") as handle:
+                handle.write("export const x = 1;\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-m", "multi-write fixtures")
+        labels = ("Runtime owner: OrderForm\nDecision: extend\nInterface depth: unchanged\n"
+                  "Trigger: apply discount\nExpected: 90\nActual: 100\n"
+                  "Root cause: a.ts:calc skips discount")
+        run(DEVIN_GATE, devin_payload("UserPromptSubmit", prompt="tổng sai khi có discount\n" + labels), self.state)
+        write = run(DEVIN_GATE, devin_payload(
+            "PreToolUse", tool="exec",
+            tool_input={"command": "echo a > src/a.ts && echo b > src/b.ts", "workdir": self.root}), self.state)
+        self.assertFalse(devin_blocked(write), write.stdout)
+        third = run(DEVIN_GATE, devin_edit(os.path.join(self.root, "src", "c.ts"), self.root), self.state)
+        self.assertTrue(devin_blocked(third), third.stdout)
+        self.assertIn("2-file budget", third.stdout)
+
+    def test_bug_signal_parity_both_hosts(self):
+        """regression C1 parity: the same broadened bug vocabulary gates both hosts."""
+        cases = [
+            ("bấm lưu không gọi API", True),
+            ("fix crash on submit", True),
+            ("giá bị lệch khi đổi số lượng", True),
+            ("update the order form layout", False),
+            ("đổi màu nút đặt hàng", False),
+        ]
+        labels = "Runtime owner: OrderForm\nDecision: extend\nInterface depth: unchanged"
+        for index, (prompt, is_bug) in enumerate(cases):
+            with self.subTest(prompt=prompt):
+                state = os.path.join(self.tmp.name, "sig-state-%d" % index)
+                folder = os.path.join(self.tmp.name, "sig-%d" % index)
+                os.makedirs(folder)
+                transcript = write_transcript(folder, [user_entry(prompt + "\n" + labels)])
+                fe = run(FE_GATE, fe_edit(self.target, self.root, transcript), state)
+                run(DEVIN_GATE, devin_payload("UserPromptSubmit", prompt=prompt + "\n" + labels), state)
+                devin = run(DEVIN_GATE, devin_edit(self.target, self.root), state)
+                if is_bug:
+                    self.assertTrue(fe_denied(fe), fe.stdout + fe.stderr)
+                    self.assertTrue(devin_blocked(devin), devin.stdout + devin.stderr)
+                    self.assertIn("Trigger", fe.stdout)
+                    self.assertIn("Trigger", devin.stdout)
+                else:
+                    self.assertFalse(fe_denied(fe), fe.stdout + fe.stderr)
+                    self.assertFalse(devin_blocked(devin), devin.stdout + devin.stderr)
+
+
+    def test_steering_reply_keeps_bug_mode_on_both_hosts(self):
+        """regression C2 parity: "không, đừng sửa file c.ts" redirects the fix in flight,
+        it does not open a fresh request that forgets the bug and its budget."""
+        for name in ("a.ts", "b.ts", "c.ts"):
+            with open(os.path.join(self.root, "src", name), "w", encoding="utf-8") as handle:
+                handle.write("export const x = 1;\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-m", "steering fixtures")
+        labels = ("Runtime owner: OrderForm\nDecision: extend\nInterface depth: unchanged\n"
+                  "Trigger: apply discount\nExpected: 90\nActual: 100\n"
+                  "Root cause: a.ts:calc skips discount")
+        steering = "không, đừng sửa file c.ts, chỉ sửa 1-2 file thôi"
+
+        transcript = write_transcript(self.tmp.name, [
+            user_entry("tổng sai khi có discount\n" + labels),
+            user_entry(steering, request="req-2"),
+        ])
+        fe_first = fe_edit(os.path.join(self.root, "src", "a.ts"), self.root, transcript)
+        fe_first["prompt_id"] = "req-2"
+        self.assertFalse(fe_denied(run(FE_GATE, fe_first, self.state)))
+        fe_second = fe_edit(self.target, self.root, transcript)
+        fe_second["prompt_id"] = "req-2"
+        self.assertFalse(fe_denied(run(FE_GATE, fe_second, self.state)))
+        fe_third = fe_edit(os.path.join(self.root, "src", "b.ts"), self.root, transcript)
+        fe_third["prompt_id"] = "req-2"
+        fe_out = run(FE_GATE, fe_third, self.state)
+        self.assertTrue(fe_denied(fe_out), fe_out.stdout)
+        self.assertIn("2-file budget", fe_out.stdout)
+
+        run(DEVIN_GATE, devin_payload("UserPromptSubmit", prompt="tổng sai khi có discount\n" + labels), self.state)
+        run(DEVIN_GATE, devin_payload("UserPromptSubmit", prompt=steering), self.state)
+        self.assertFalse(devin_blocked(run(DEVIN_GATE, devin_edit(os.path.join(self.root, "src", "a.ts"), self.root), self.state)))
+        self.assertFalse(devin_blocked(run(DEVIN_GATE, devin_edit(self.target, self.root), self.state)))
+        devin_third = run(DEVIN_GATE, devin_edit(os.path.join(self.root, "src", "b.ts"), self.root), self.state)
+        self.assertTrue(devin_blocked(devin_third), devin_third.stdout)
+        self.assertIn("2-file budget", devin_third.stdout)
+
+    def test_committed_bug_file_budget_config_parity_on_both_hosts(self):
+        files = []
+        for name in ("a.ts", "b.ts", "c.ts", "d.ts"):
+            path = os.path.join(self.root, "src", name)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("export const x = 1;\n")
+            files.append(path)
+        os.makedirs(os.path.join(self.root, ".fe-kit"), exist_ok=True)
+        with open(os.path.join(self.root, ".fe-kit", "config.yaml"), "w", encoding="utf-8") as handle:
+            handle.write("bug_file_budget: 3\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-m", "budget 3")
+
+        labels = ("Runtime owner: OrderForm\nDecision: extend\nInterface depth: unchanged\n"
+                  "Trigger: apply discount\nExpected: 90\nActual: 100\n"
+                  "Root cause: a.ts:calc skips discount")
+        transcript = write_transcript(self.tmp.name, [user_entry("tổng sai khi có discount\n" + labels)])
+        run(DEVIN_GATE, devin_payload("UserPromptSubmit", prompt="tổng sai khi có discount\n" + labels), self.state)
+
+        for target in files[:3]:
+            self.assertFalse(fe_denied(run(FE_GATE, fe_edit(target, self.root, transcript), self.state)))
+            self.assertFalse(devin_blocked(run(DEVIN_GATE, devin_edit(target, self.root), self.state)))
+
+        fe_fourth = run(FE_GATE, fe_edit(files[3], self.root, transcript), self.state)
+        devin_fourth = run(DEVIN_GATE, devin_edit(files[3], self.root), self.state)
+        self.assertTrue(fe_denied(fe_fourth), fe_fourth.stdout)
+        self.assertTrue(devin_blocked(devin_fourth), devin_fourth.stdout)
+        self.assertIn("3-file budget", fe_fourth.stdout)
+        self.assertIn("3-file budget", devin_fourth.stdout)
+
+        with open(os.path.join(self.root, ".fe-kit", "config.yaml"), "w", encoding="utf-8") as handle:
+            handle.write("bug_file_budget: off\n")
+        git(self.root, "add", ".fe-kit/config.yaml")
+        git(self.root, "commit", "-m", "budget off")
+
+        state_off = os.path.join(self.tmp.name, "state-off")
+        run(DEVIN_GATE, devin_payload("UserPromptSubmit", prompt="tổng sai khi có discount\n" + labels), state_off)
+        for target in files:
+            self.assertFalse(fe_denied(run(FE_GATE, fe_edit(target, self.root, transcript), state_off)))
+            self.assertFalse(devin_blocked(run(DEVIN_GATE, devin_edit(target, self.root), state_off)))
 
 
 if __name__ == "__main__":

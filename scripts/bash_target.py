@@ -805,35 +805,40 @@ def inner_command(name, args):
             return None  # the first positional is a script path, not a -c string
     return None
 
-def script_target(path, base, cwd, depth):
+def script_targets(path, base, cwd, depth):
     """Gate a file run by path or by source: scan a readable text script, gate an unreadable one,
     and leave a compiled binary alone since ordinary tools run by path."""
     if UNKNOWN_PATH_RE.search(path):
-        return "(runs a script at a path built at run time: %s).ts" % path
+        return ["(runs a script at a path built at run time: %s).ts" % path]
     folder, known = base
     local = local_path(path)
     if os.path.isabs(local):
         candidate = local
     elif not known or not cwd:
-        return "(runs a script at a path known only at run time: %s).ts" % path
+        return ["(runs a script at a path known only at run time: %s).ts" % path]
     else:
         candidate = os.path.join(cwd, folder, local)
     if TEST_SCRIPT_RE.search(candidate):
-        return ""
+        return []
     try:
         if not os.path.isfile(candidate) or os.path.getsize(candidate) > SCRIPT_MAX_BYTES:
-            return "(runs a script that is not readable: %s).ts" % path
+            return ["(runs a script that is not readable: %s).ts" % path]
         with open(candidate, "rb") as handle:
             blob = handle.read(SCRIPT_MAX_BYTES + 1)
     except OSError:
-        return "(runs a script that is not readable: %s).ts" % path
+        return ["(runs a script that is not readable: %s).ts" % path]
     if blob.startswith(BINARY_MAGICS) or b"\0" in blob[:4096]:
-        return ""
+        return []
     if depth >= MAX_DEPTH:
-        return "(runs a script: %s).ts" % path
+        return ["(runs a script: %s).ts" % path]
     text = blob.decode("utf-8", "ignore")
-    return write_target_in(text, cwd, run_dir=base, depth=depth + 1) \
-        or "(runs a script: %s).ts" % path
+    found = write_targets_in(text, cwd, run_dir=base, depth=depth + 1)
+    return found if found else ["(runs a script: %s).ts" % path]
+
+
+def script_target(path, base, cwd, depth):
+    found = script_targets(path, base, cwd, depth)
+    return found[0] if found else ""
 
 REDIRECT_TOKENS = {"<", "<<", "<<<", ">", ">>", "&>", "&>>", "<>"}
 
@@ -893,14 +898,12 @@ def command_targets(text, base_at, cwd, depth):
             if name in ("source", "."):
                 words = [arg for arg in args if not arg.startswith("-")]
                 if words:
-                    marker = script_target(words[0], base, cwd, depth)
-                    if marker:
-                        hits.append(marker)
+                    hits += script_targets(words[0], base, cwd, depth)
             elif depth < MAX_DEPTH:
                 inner = inner_command(name, args)
                 if inner:
-                    target = write_target_in(inner, cwd, run_dir=base, depth=depth + 1)
-                    hits.append(target or "(runs a command string).ts")
+                    nested = write_targets_in(inner, cwd, run_dir=base, depth=depth + 1)
+                    hits += nested if nested else ["(runs a command string).ts"]
             elif name in INNER_SHELLS:
                 hits.append("(runs a command string or stdin).ts")
             if name in INNER_SHELLS and not any(not arg.startswith("-") for arg in args):
@@ -912,9 +915,7 @@ def command_targets(text, base_at, cwd, depth):
                 # xargs -I{} cp a.tsx {} runs the writer once per input line.
                 is_dynamic = True
         elif "/" in token and not token.startswith("-"):
-            marker = script_target(token, base, cwd, depth)
-            if marker:
-                hits.append(marker)
+            hits += script_targets(token, base, cwd, depth)
         else:
             continue
         dynamic = dynamic or is_dynamic
@@ -952,7 +953,7 @@ def dynamic_target(text, base_at, cwd):
         return "(script writes a path built at run time).ts"
     return "(script writes a path built at run time).ts"
 
-def write_target_in(text, cwd, run_dir=None, depth=0):
+def write_targets_in(text, cwd, run_dir=None, depth=0):
     if run_dir is None:
         text = strip_data_heredocs(text)
     # A script that changes its own folder makes every relative path in it unknown.
@@ -975,27 +976,29 @@ def write_target_in(text, cwd, run_dir=None, depth=0):
     dynamic = command_dynamic or call_dynamic
     # A command that makes a junction or symlink can point any path at product code before it writes.
     links = LINK_RE.search(text)
+    found = []
+    def add(item):
+        if item and item not in found:
+            found.append(item)
     for target, pos in targets:
         if not FRONTEND_RE.search(target):
             if BUILT_TARGET_RE.search(target):
-                return "(write to a path built at run time: %s).ts" % target
+                add("(write to a path built at run time: %s).ts" % target)
             continue
-        hit = target if links else product_target(target, *base_at(pos), cwd)
-        if hit:
-            return hit
+        add(target if links else product_target(target, *base_at(pos), cwd))
     for hit in hits:
-        if hit:
-            return hit
-    if dynamic and links:
-        return "(script that writes through a new link).ts"
-    if dynamic:
-        return dynamic_target(text, base_at, cwd)
+        add(hit)
+    if not found and dynamic:
+        add("(script that writes through a new link).ts" if links else dynamic_target(text, base_at, cwd))
     if depth < MAX_DEPTH:
         for source, source_dir in script_sources(text, cwd, run_dir):
-            hit = write_target_in(source, cwd, run_dir=source_dir, depth=depth + 1)
-            if hit:
-                return hit
-    return ""
+            for hit in write_targets_in(source, cwd, run_dir=source_dir, depth=depth + 1):
+                add(hit)
+    return found
+
+def write_target_in(text, cwd, run_dir=None, depth=0):
+    found = write_targets_in(text, cwd, run_dir=run_dir, depth=depth)
+    return found[0] if found else ""
 
 def script_sources(command, cwd, run_dir=None):
     # (text, run folder) of each script file the command runs, read from disk when it exists.
@@ -1014,7 +1017,12 @@ def script_sources(command, cwd, run_dir=None):
             continue
     return sources
 
+def write_targets(command, cwd):
+    # All product-code files the Bash command writes, in order.
+    command = expand_variables(command)[:COMMAND_MAX_BYTES]
+    return write_targets_in(command, cwd)
+
 def write_target(command, cwd):
     # The full path of a product-code file the Bash command writes, or "" when it writes none.
-    command = expand_variables(command)[:COMMAND_MAX_BYTES]
-    return write_target_in(command, cwd) or ""
+    found = write_targets(command, cwd)
+    return found[0] if found else ""

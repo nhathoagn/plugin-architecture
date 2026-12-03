@@ -1,6 +1,6 @@
 {
   "name": "fe-kit",
-  "version": "1.46.0",  "description": "Require architecture ownership, reuse-first authoring, and React performance checks before non-trivial frontend work.",
+  "version": "1.47.0",  "description": "Require architecture ownership, reuse-first authoring, and React performance checks before non-trivial frontend work.",
   "author": {
     "name": "Nhat Hoang"
   },

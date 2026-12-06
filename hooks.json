@@ -4,7 +4,7 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "python ./scripts/agy_gate.py",
+        "command": "sh ./scripts/agy-gate.sh",
         "timeout": 30
       }
     ],
@@ -14,7 +14,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python ./scripts/agy_gate.py",
+            "command": "sh ./scripts/agy-gate.sh",
             "timeout": 30
           }
         ]
@@ -22,11 +22,11 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "edit_file|write_file",
+        "matcher": "run_command|edit_file|write_file",
         "hooks": [
           {
             "type": "command",
-            "command": "python ./scripts/agy_gate.py",
+            "command": "sh ./scripts/agy-gate.sh",
             "timeout": 180
           }
         ]

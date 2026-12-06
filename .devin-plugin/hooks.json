@@ -23,7 +23,7 @@
   ],
   "PostToolUse": [
     {
-      "matcher": "^(edit|write|apply_patch)$",
+      "matcher": "^(exec|edit|write|apply_patch)$",
       "hooks": [
         {
           "type": "command",

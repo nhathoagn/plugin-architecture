@@ -68,12 +68,36 @@ def _head_files(root):
     return tuple(path for path in (out or "").split("\0") if path)
 
 
+def head_files(root):
+    """Public list of repo-relative paths committed at HEAD."""
+    if not root or not os.path.isdir(root):
+        return []
+    repo = repo_root(root) or root
+    return list(_head_files(repo))
+
+
+def _matching_config_suffix(path):
+    for suffix in project_config.CONFIG_CANDIDATES:
+        if path == suffix or path.endswith("/" + suffix):
+            return suffix
+    return None
+
+
 @functools.lru_cache(maxsize=None)
 def _config_dirs(root):
-    dirs = set()
+    dirs = {}
     for path in _head_files(root):
-        if path == CONFIG_SUFFIX or path.endswith("/" + CONFIG_SUFFIX):
-            dirs.add(path[: -len(CONFIG_SUFFIX)].rstrip("/"))
+        suffix = _matching_config_suffix(path)
+        if suffix:
+            folder = path[: -len(suffix)].rstrip("/")
+            if folder not in dirs:
+                dirs[folder] = suffix
+            else:
+                # Preserve priority order in CONFIG_CANDIDATES.
+                existing_idx = project_config.CONFIG_CANDIDATES.index(dirs[folder])
+                new_idx = project_config.CONFIG_CANDIDATES.index(suffix)
+                if new_idx < existing_idx:
+                    dirs[folder] = suffix
     return dirs
 
 
@@ -97,11 +121,12 @@ def _config_dir(root, relative_dir):
 def _config(root, folder):
     """The committed config in repo-relative `folder`. A `scope` pattern that matches no committed
     file under `folder` is a config error, because it would turn the gate off for every file."""
+    suffix = _config_dirs(root).get(folder, CONFIG_SUFFIX)
     prefix = folder + "/" if folder else ""
-    text = _git(root, "show", "HEAD:" + prefix + CONFIG_SUFFIX)
+    text = _git(root, "show", "HEAD:" + prefix + suffix)
     if text is None:
-        raise project_config.ConfigError("cannot read %s%s at HEAD" % (prefix, CONFIG_SUFFIX))
-    config = project_config.parse_config(text)[0]
+        raise project_config.ConfigError("cannot read %s%s at HEAD" % (prefix, suffix))
+    config = project_config.parse_config(text, suffix)[0]
     if not config["scope"]:
         return config
     files = [path[len(prefix):] for path in _head_files(root) if path.startswith(prefix)]
@@ -109,6 +134,25 @@ def _config(root, folder):
         if not any(project_config.matches(pattern, path) for path in files):
             raise project_config.ConfigError("`scope` pattern %r matches no committed file" % pattern)
     return config
+
+
+def handoff_disabled(root, allow_uncommitted=False):
+    """Read `handoff: off` from HEAD config (falling back to disk only when `allow_uncommitted`)."""
+    if not root or not os.path.isdir(root):
+        return False
+    repo = repo_root(root) or root
+    try:
+        if "" in _config_dirs(repo):
+            return _config(repo, "").get("handoff") == "off"
+    except project_config.ConfigError:
+        return False
+    if not allow_uncommitted:
+        return False
+    try:
+        config, _ = project_config.load_config(repo)
+    except Exception:
+        return False
+    return bool(config and config.get("handoff") == "off")
 
 
 def _repo_chain(path):

@@ -57,18 +57,26 @@ def label_value(text, label):
     return None
 
 
+def _full_path(root, path):
+    return path if os.path.isabs(path) else os.path.join(root, path)
+
+
 def _resolve_ref(root, path, candidates):
     """A repo path, or the one diff file or rule file whose path ends with the cited path."""
     normalized = path.replace("\\", "/")
-    if os.path.isfile(os.path.join(root, normalized)):
+    if os.path.isfile(_full_path(root, normalized)):
         return normalized
     exact = [item for item in candidates if item == normalized]
     deeper = [item for item in candidates if item != normalized and item.endswith("/" + normalized)]
     # A bare-basename cite means the repo-relative path, not itself: when exactly one
     # candidate path ends with it, that path is the resolution. Two or more deeper hits
-    # are ambiguous, so only then does the exact string stand as its own key.
+    # are ambiguous unless only one exists on disk (e.g. a renamed file's new path).
     if len(deeper) == 1:
         return deeper[0]
+    if len(deeper) > 1:
+        live_deeper = [item for item in deeper if os.path.isfile(_full_path(root, item))]
+        if len(live_deeper) == 1:
+            return live_deeper[0]
     if not deeper and len(exact) == 1:
         return exact[0]
     return None
@@ -83,7 +91,7 @@ def _folder(value):
 
 
 def _line_count(root, path):
-    with open(os.path.join(root, path), encoding="utf-8", errors="replace") as handle:
+    with open(_full_path(root, path), encoding="utf-8", errors="replace") as handle:
         return sum(1 for _ in handle)
 
 
@@ -92,13 +100,32 @@ def _mentions(text, name):
     return re.search(r"(?<![\w./-])" + re.escape(name) + r"(?![\w./-])", text) is not None
 
 
+def _coverage_entries(coverage):
+    entries = set()
+    for span in re.findall(r"`([^`]+)`", coverage):
+        cleaned = span.strip().replace("\\", "/")
+        if cleaned:
+            entries.add(cleaned)
+    for chunk in re.split(r"[·,;\n]+", coverage):
+        text = chunk.strip().lstrip("-*• ").strip()
+        text = re.sub(r"\s*(?:[✔✓]|ok|\(\d+\s*files?\))+\s*$", "", text, flags=re.I).strip("`'\" ")
+        text = text.replace("\\", "/")
+        if text:
+            entries.add(text)
+    for token in re.split(r"[\s,·;`()]+", coverage):
+        cleaned = token.strip("`'\"").replace("\\", "/")
+        if cleaned:
+            entries.add(cleaned)
+    return entries
+
+
 def _covered(path, coverage, diff_files):
-    tokens = re.split(r"[\s,·;`()]+", coverage)
-    if _mentions(coverage, path) or any(token.endswith("/") and path.startswith(token) for token in tokens):
+    entries = _coverage_entries(coverage)
+    if _mentions(coverage, path) or path in entries or any(token.endswith("/") and path.startswith(token) for token in entries):
         return True
-    # A bare file name covers a file only when no other diff file has that name.
+    # A bare file name covers a file only when no other live diff file has that name.
     name = os.path.basename(path)
-    return _mentions(coverage, name) and sum(os.path.basename(item) == name for item in diff_files) == 1
+    return (_mentions(coverage, name) or name in entries) and sum(os.path.basename(item) == name for item in diff_files) == 1
 
 
 def _reference_roots(scope):
@@ -135,13 +162,17 @@ def _import_context(root, diff_files):
                 context.add(resolved)
     return context
 
-def check(root, report_text, files):
+def check(root, report_text, files, diff=None, staged=False):
     """Return (errors, warnings) for the report against the changed files."""
     errors = []
     warnings = []
     scope = project_config.resolve(root, files, "review")
     diff_files = scope["files"]
-    known = set(diff_files) | {item["path"] for item in scope["read"]}
+    live_diff_files = [path for path in diff_files if os.path.exists(_full_path(root, path))]
+    renames = project_config.renamed_files(root, diff=diff, staged=staged)
+    diff_set = set(diff_files)
+    rename_old_paths = [old for old, new in renames.items() if (new in diff_set or old in diff_set) and old not in diff_set]
+    known = set(diff_files) | set(rename_old_paths) | {item["path"] for item in scope["read"]}
     roots = _reference_roots(scope)
     context = _import_context(root, diff_files)
     parts = sections(report_text)
@@ -174,21 +205,21 @@ def check(root, report_text, files):
     coverage = label_value(report_text, "Độ phủ:") or ""
     if coverage:
         # A file the diff deleted, or the old name of a renamed file, has nothing left to read.
-        missing = [path for path in diff_files
-                   if os.path.exists(os.path.join(root, path)) and not _covered(path, coverage, diff_files)]
+        missing = [path for path in live_diff_files if not _covered(path, coverage, live_diff_files)]
         if missing:
             errors.append("Độ phủ does not name: %s" % ", ".join(missing))
 
+    ref_candidates = diff_files + rename_old_paths + [item["path"] for item in scope["read"]]
     for match in REF_RE.finditer(report_text):
         path, start, end = match.group(1), int(match.group(2)), match.group(3)
         if not looks_like_path(path):
             continue
-        resolved = _resolve_ref(root, path, diff_files + [item["path"] for item in scope["read"]])
+        resolved = _resolve_ref(root, path, ref_candidates)
         if not resolved:
             errors.append("`%s:%d` names a file that is not in the repo or the diff" % (path, start))
             continue
         last = int(end) if end else start
-        if not os.path.isfile(os.path.join(root, resolved)):
+        if not os.path.isfile(_full_path(root, resolved)):
             # A file the diff deleted: its old lines cannot be counted here.
             warnings.append("`%s:%d` names a file the diff deleted: check the line at BASE" % (resolved, start))
             continue
@@ -211,7 +242,7 @@ def main(argv=None):
         with open(args.report, encoding="utf-8") as handle:
             text = handle.read()
         files = project_config.files_from_args(root, args)
-        errors, warnings = check(root, text, files)
+        errors, warnings = check(root, text, files, diff=args.diff, staged=args.staged)
     except (OSError, project_config.ConfigError) as exc:
         sys.stderr.write("error: %s\n" % exc)
         return 2

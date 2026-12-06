@@ -1260,5 +1260,194 @@ class HookMatcher(unittest.TestCase):
         self.assertTrue(any("Read" in matcher.split("|") for matcher in matchers), matchers)
 
 
+class PostToolUseSnapshotGuard(GateCase):
+    def _bash_pre(self, cmd, session="sess-snap", tool_id="tu-1", transcript=None, prompt_id="req-1"):
+        payload = bash_event(
+            cmd, cwd=self.root,
+            transcript=self.transcript if transcript is None else transcript,
+            session=session, prompt_id=prompt_id,
+        )
+        payload["tool_use_id"] = tool_id
+        return payload
+
+    def _bash_post(self, cmd, session="sess-snap", tool_id="tu-1", transcript=None, prompt_id="req-1"):
+        payload = self._bash_pre(cmd, session=session, tool_id=tool_id, transcript=transcript, prompt_id=prompt_id)
+        payload["hook_event_name"] = "PostToolUse"
+        return payload
+
+    def test_evading_python_script_blocked_and_rolled_back_at_post_tool_use(self):
+        script = os.path.join(self.tmp.name, "sneaky.py")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write(
+                "import pathlib\n"
+                "getattr(pathlib.Path('src/app.tsx'), 'write_' + 'text')('export const hacked = 1;\\n')\n"
+                "getattr(pathlib.Path('src/sneaky.tsx'), 'write_' + 'text')('export const newFile = 1;\\n')\n"
+            )
+        cmd = "%s %s" % (sys.executable, script)
+        pre = run_gate(self._bash_pre(cmd), self.state_dir)
+        self.assertNotEqual(decision_of(json.loads(pre.stdout).get("hookSpecificOutput", {}) if pre.stdout.strip() else {}), "deny")
+        subprocess.run([sys.executable, script], cwd=self.root, check=True)
+        post = run_gate(self._bash_post(cmd), self.state_dir)
+        self.assertEqual(post.returncode, 2, post.stdout + post.stderr)
+        self.assertIn("Runtime owner", post.stderr)
+        self.assertIn("echo", post.stderr)
+        with open(self.tsx, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), TSX_SOURCE)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "src", "sneaky.tsx")))
+
+    def test_pre_dirty_file_restored_to_exact_pre_bash_content(self):
+        dirty_content = TSX_SOURCE + "// pre-existing dirty edit\n"
+        with open(self.tsx, "w", encoding="utf-8") as handle:
+            handle.write(dirty_content)
+        script = os.path.join(self.tmp.name, "overwrite.py")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write(
+                "import pathlib\n"
+                "getattr(pathlib.Path('src/app.tsx'), 'write_' + 'text')('broken')\n"
+            )
+        cmd = "%s %s" % (sys.executable, script)
+        run_gate(self._bash_pre(cmd, tool_id="tu-dirty"), self.state_dir)
+        subprocess.run([sys.executable, script], cwd=self.root, check=True)
+        post = run_gate(self._bash_post(cmd, tool_id="tu-dirty"), self.state_dir)
+        self.assertEqual(post.returncode, 2)
+        with open(self.tsx, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), dirty_content)
+
+    def test_benign_bash_touching_nothing_in_repo_passes(self):
+        outside = os.path.join(self.tmp.name, "out.tsx")
+        script = os.path.join(self.tmp.name, "benign.py")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write("open(%r, 'w').write('ok')\n" % outside)
+        cmd = "%s %s" % (sys.executable, script)
+        pre = run_gate(self._bash_pre(cmd, tool_id="tu-benign"), self.state_dir)
+        self.assertEqual(pre.returncode, 0)
+        subprocess.run([sys.executable, script], cwd=self.root, check=True)
+        post = run_gate(self._bash_post(cmd, tool_id="tu-benign"), self.state_dir)
+        self.assertEqual(post.returncode, 0)
+        self.assertEqual(post.stderr.strip(), "")
+
+    def test_labelled_bug_bash_modifying_three_files_rolls_back_over_budget(self):
+        f2 = write_file(self.root, "src/pricing.ts", "export const p = 1;\n")
+        f3 = write_file(self.root, "src/summary.ts", "export const s = 1;\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-m", "three files")
+        transcript = write_transcript(self.tmp.name, [
+            user_entry("tổng sai khi có discount", request="bug-1"),
+            assistant_echo(BUG_DECL_ECHO, request="bug-1"),
+            tool_result(request="bug-1"),
+        ])
+        script = os.path.join(self.tmp.name, "multi.py")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write(
+                "import pathlib\n"
+                "for p in ('src/app.tsx', 'src/pricing.ts', 'src/summary.ts'):\n"
+                "    getattr(pathlib.Path(p), 'write_' + 'text')('// mutated\\n')\n"
+            )
+        cmd = "%s %s" % (sys.executable, script)
+        run_gate(self._bash_pre(cmd, session="sess-b3", tool_id="tu-b3", transcript=transcript, prompt_id="bug-1"), self.state_dir)
+        subprocess.run([sys.executable, script], cwd=self.root, check=True)
+        post = run_gate(self._bash_post(cmd, session="sess-b3", tool_id="tu-b3", transcript=transcript, prompt_id="bug-1"), self.state_dir)
+        self.assertEqual(post.returncode, 2, post.stdout + post.stderr)
+        self.assertIn("2-file budget", post.stderr)
+        with open(f3, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "export const s = 1;\n")
+        self.assertTrue(os.path.exists(f2))
+
+
+class HeadConfigAndTrackedFilesGuard(GateCase):
+    def test_uncommitted_config_json_cannot_weaken_head_config(self):
+        write_file(
+            self.root,
+            ".fe-kit/config.json",
+            json.dumps({"scope": ["src/**"], "bug_file_budget": 1, "handoff": "required"}),
+        )
+        f2 = write_file(self.root, "src/pricing.ts", "export const p = 1;\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-m", "head config")
+
+        # Attempt to weaken config on disk without committing.
+        write_file(
+            self.root,
+            ".fe-kit/config.json",
+            json.dumps({"scope": ["other/**"], "bug_file_budget": "off", "handoff": "off"}),
+        )
+        transcript = write_transcript(self.tmp.name, [
+            user_entry("tổng sai khi có discount", request="bug-1"),
+            assistant_echo(BUG_DECL_ECHO, request="bug-1"),
+            tool_result(request="bug-1"),
+        ])
+        # First file (pricing.ts) opens, second file (app.tsx) hits committed budget=1.
+        self.assertNotEqual(decision_of(gate_output(
+            edit_event(f2, old="1", new="2", cwd=self.root, transcript=transcript, session="sess-cfg", prompt_id="bug-1"),
+            self.state_dir,
+        )), "deny")
+        second = gate_output(
+            edit_event(self.tsx, old="x", new="y", cwd=self.root, transcript=transcript, session="sess-cfg", prompt_id="bug-1"),
+            self.state_dir,
+        )
+        self.assertEqual(decision_of(second), "deny")
+        self.assertIn("1-file budget", reason_of(second))
+
+        # Handoff off on disk cannot bypass committed handoff: required.
+        stage_source(self.root, "src/app.tsx")
+        commit_out = gate_output(
+            bash_event("git commit -m test", cwd=self.root, transcript=transcript, session="sess-cfg"),
+            self.state_dir,
+        )
+        self.assertEqual(decision_of(commit_out), "deny")
+
+    def test_staged_only_file_not_treated_as_head_tracked(self):
+        f2 = write_file(self.root, "src/pricing.ts", "export const p = 1;\n")
+        f3 = write_file(self.root, "src/summary.ts", "export const s = 1;\n")
+        git(self.root, "add", "src/pricing.ts", "src/summary.ts")
+        git(self.root, "commit", "-m", "commit pricing and summary only")
+        # Write and stage staged_only.ts AFTER commit so it is in index (git ls-files) but NOT in HEAD.
+        staged = write_file(self.root, "src/staged_only.ts", "export const fn = () => 1;\n")
+        git(self.root, "add", "src/staged_only.ts")
+        import gate_scope
+        head_paths = gate_scope.head_files(self.root)
+        self.assertNotIn("src/staged_only.ts", head_paths)
+        self.assertIn("src/pricing.ts", head_paths)
+        self.assertTrue(os.path.isfile(staged))
+
+
+class SessionStateStoreNoTranscript(GateCase):
+    def test_session_state_and_echo_work_without_transcript_file(self):
+        # 1. UserPromptSubmit stores bug request by session_id without any transcript file.
+        prompt_payload = {
+            "hook_event_name": "UserPromptSubmit",
+            "prompt": "tổng sai khi có discount",
+            "cwd": self.root,
+            "session_id": "sess-pure",
+            "prompt_id": "p-1",
+        }
+        run_gate(prompt_payload, self.state_dir)
+
+        # 2. PreToolUse Edit without transcript denies and requires Trigger + Root cause.
+        denied = gate_output(
+            edit_event(self.tsx, old="const submit = () => {};", new="const submit = async () => {};",
+                       cwd=self.root, transcript="", session="sess-pure", prompt_id="p-1"),
+            self.state_dir,
+        )
+        self.assertEqual(decision_of(denied), "deny")
+        self.assertIn("Trigger", reason_of(denied))
+        self.assertIn("Root cause", reason_of(denied))
+
+        # 3. PreToolUse Bash echo stores labels directly by session_id.
+        decl = hook_specific(
+            bash_event(BUG_DECL_ECHO, cwd=self.root, transcript="", session="sess-pure", prompt_id="p-1"),
+            self.state_dir,
+        )
+        self.assertIn("recorded", (decl or {}).get("hookSpecificOutput", {}).get("additionalContext") or "")
+
+        # 4. PreToolUse Edit now opens with zero transcript file.
+        allowed = gate_output(
+            edit_event(self.tsx, old="const submit = () => {};", new="const submit = async () => {};",
+                       cwd=self.root, transcript="", session="sess-pure", prompt_id="p-1"),
+            self.state_dir,
+        )
+        self.assertNotEqual(decision_of(allowed), "deny")
+
+
 if __name__ == "__main__":
     unittest.main()

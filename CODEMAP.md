@@ -5,14 +5,18 @@ File map của plugin fe-kit. Mỗi node một trách nhiệm. Đọc từ trên
 ```text
 plugin-architecture
 ├── .claude-plugin/
-│   ├── plugin.json          manifest: tên fe-kit, version 1.33.0
+│   ├── plugin.json          manifest: tên fe-kit, version 1.48.0
 │   └── marketplace.json     khai báo marketplace để /plugin install fe-kit@fe-kit
 ├── .devin-plugin/
-│   └── plugin.json          manifest Devin (Devin ưu tiên .devin-plugin/ trước .claude-plugin/)
-├── hooks.json               hook cho Devin: UserPromptSubmit, PreToolUse (edit|write|apply_patch|exec), PostToolUse (edit|write|apply_patch), SessionStart, PostCompaction → chạy devin-gate.sh
+│   ├── plugin.json          manifest Devin (Devin ưu tiên .devin-plugin/ trước .claude-plugin/)
+│   └── hooks.json           hook cho Devin: UserPromptSubmit, PreToolUse (edit|write|apply_patch|exec), PostToolUse (edit|write|apply_patch), SessionStart, PostCompaction → chạy devin-gate.sh
+├── hooks.json               hook cho Antigravity (chạy `sh ./scripts/agy-gate.sh`)
 ├── hooks/
 │   └── hooks.json           5 event (UserPromptSubmit, PreToolUse, PostToolUse, SessionStart, PreCompact) → chạy fe-gate.sh; PreToolUse bắt Write|Edit|MultiEdit|Bash
 ├── scripts/
+│   ├── agy-gate.sh          wrapper sh cho Antigravity (dùng python3 trên macOS/Linux)
+│   ├── agy_gate.py          gate cho Antigravity (`PreInvocation`, `PreToolUse`, `PostToolUse`) + snapshot worktree
+│   ├── worktree_guard.py    chụp snapshot `git status --porcelain` + hash nội dung tại `PreToolUse`, đối chiếu + rollback tại `PostToolUse`
 │   ├── devin-gate.sh        wrapper sh cho Devin, gọi devin_gate.py; thiếu file/python thì exit 0
 │   ├── devin_gate.py        gate cho Devin: payload có sẵn prompt + prompt_id nên không đọc transcript; state file theo session_id (tempdir, ghi đè bằng FE_GATE_STATE_DIR); request = prompt_id của tin nhắn không-phải-continuation cuối
 │   │   ├── gated_view       edit|write|apply_patch|exec chạm file code mà gate_scope.in_scope() gọi là code sản phẩm
@@ -23,7 +27,7 @@ plugin-architecture
 │   │   ├── block            in {"decision":"block","reason":...}; PostToolUse lỗi thì exit 2 qua stderr
 │   │   └── emit()           hookSpecificOutput.additionalContext (event name thật của Devin)
 │   ├── fe-gate.sh           tìm python3, chuyển stdin JSON sang fe-gate.py; thiếu python3 thì bỏ qua (fail open)
-│   ├── fe-gate.py           lõi gate: đọc transcript, chốt allow/deny, bơm rule theo intent
+│   ├── fe-gate.py           lõi gate: state store theo `session_id`, chốt allow/deny, snapshot `PostToolUse`, bơm rule theo intent
 │   │   ├── git_commit()     :53   Bash command là `git commit`? → (repo root, có -a?)
 │   │   ├── commit_block()   :85   handoff.problems → deny tới khi .fe-kit/handoff.md được user approve
 │   │   ├── wording_exempt() :681  Edit/MultiEdit đi qua khi token diff chỉ đổi copy/style/comment
@@ -35,15 +39,15 @@ plugin-architecture
 │   ├── handoff.py           gate trước commit: staged/changed file nào cần `.fe-kit/handoff.md`, sections nào thiếu, approve của user còn hiệu lực không (sửa sau approve → stale)
 │   ├── label_store.py       nhãn khai báo bằng một lệnh `echo`/`printf`: đọc từ Bash payload, lưu theo session_id (hoặc transcript) + agent + request
 │   ├── bash_target.py       Bash command → file code sản phẩm nó ghi (redirect, tee, cp/mv, sed/perl -i, script writeFileSync/write_text, đọc cả file script, theo cd, đổi /c/x thành C:/x); xét mọi file đích. Đường dẫn code chỉ biết lúc chạy (glob, regex, subshell, pushd, eval, source, hai cd, cd $X, chdir trong script) → vẫn gate; /tmp của Git Bash đổi sang thư mục temp thật; file đích còn `$`/backtick sau khi thế biến môi trường → vẫn gate. Thân heredoc chỉ bỏ qua khi cả lệnh chỉ gồm các heredoc cat/tee có delimiter trong nháy (<<'EOF'), ghi ra file thường (không >( ), $( ), backtick). Ký tự xuống dòng kết thúc tên file đích
-│   ├── gate_scope.py        in_scope(file): file có phải code sản phẩm? Có trong git repo + khớp `scope` của `.fe-kit/config.yaml` gần file nhất (đi lên tới git root; không khai scope = mọi file) + không khớp `exclude`. Glob tính từ thư mục của config đó (monorepo). Config và danh sách file lấy từ `HEAD` (git ls-tree/show), nên agent sửa config trên đĩa không mở được gate. Đường dẫn qua realpath (junction, symlink, tên 8.3). Repo lồng dưới repo của dự án (CLAUDE_PROJECT_DIR / cwd) không thu hẹp được repo dự án; repo nằm trên dự án chỉ có tiếng nói qua config đã commit. `.git` không có HEAD (và không phải gitfile) không tính là repo. Bash chỉ gate lệnh có target đọc được
+│   ├── gate_scope.py        in_scope(file): file có phải code sản phẩm? Có trong git repo + khớp `scope` của `.fe-kit/config.{yaml,yml,json}` gần file nhất (đi lên tới git root; không khai scope = mọi file) + không khớp `exclude`. Glob tính từ thư mục của config đó (monorepo). Config và danh sách file tracked (`head_files`) lấy từ `HEAD` (git ls-tree/show), nên agent sửa config trên đĩa không mở được gate. Đường dẫn qua realpath (junction, symlink, tên 8.3). Repo lồng dưới repo của dự án (CLAUDE_PROJECT_DIR / cwd) không thu hẹp được repo dự án; repo nằm trên dự án chỉ có tiếng nói qua config đã commit. `.git` không có HEAD (và không phải gitfile) không tính là repo. Bash chỉ gate lệnh có target đọc được
 │   ├── wording.py           lexer JS/TS/JSX + token diff: JSX text, text attr, copy call/property, style, comment = wording
-│   ├── project_config.py    file thay đổi → luật dự án cần đọc: .fe-kit/config.yaml (rules, always_read, presets, spec_dirs, gate, exclude, scope, legacy) hoặc tự tìm AGENTS.md/CLAUDE.md/rules/ từ root tới thư mục của file
+│   ├── project_config.py    file thay đổi → luật dự án cần đọc: `.fe-kit/config.{yaml,yml,json}` hoặc tự tìm AGENTS.md/CLAUDE.md/rules/ + file override ngoài repo (`~/.claude/fe-kit-overrides/<repo-name>.md`); hỗ trợ `renamed_files` (`--find-renames`)
 │   ├── yaml_subset.py       đọc tập con YAML bằng thư viện chuẩn; cú pháp ngoài tập con → YamlError kèm số dòng
-│   ├── review_check.py      kiểm report review-diff: verdict, mức lỗi, file:dòng có thật, mục Nguồn và độ phủ
+│   ├── review_check.py      kiểm report review-diff: verdict, mức lỗi, file:dòng có thật, xử lý tên file có dấu cách và file rename, mục Nguồn và độ phủ
 │   ├── review_packages.py   split: diff trên 10 file → gói tối đa 15 file, mỗi gói một reviewer; merge: gộp report các gói/lens (verdict nặng nhất, cùng file:dòng gom một đoạn)
 │   ├── review_lenses.py    list [--pass 1|2|invariants]: pass 1 = 8 lens checklist + audit (đi audit.md); pass 2 = correctness, contract, probe, invariant; items/brief <lens>: mã item hoặc task brief
 │   ├── review_record.py     save: lưu report + sha vào .fe-kit/reviews/<branch>.md; last: in sha và lỗi cũ cho lần review sau
-│   ├── test_review_lenses.py, test_review_check.py   suite unittest duy nhất (các test_* cũ đã gỡ ở 62310ca)
+│   ├── test_*.py            suite unittest (`test_review_lenses`, `test_review_check`, `test_review_packages`, `test_review_record`, `test_wording`, `test_bash_target`, `test_fe_gate`, `test_gate_drift`, `test_agy_gate`)
 ├── fixtures/              input cố tình lỗi để kiểm review tool; không phải code sản phẩm, không import vào đâu
 │   ├── review-seed.ts     module seed chứa các lớp lỗi để soi bằng lens
 │   └── fixed/             bản đã sửa: canonical, delivery, polling, pricing, schema, stock
@@ -64,11 +68,13 @@ plugin-architecture
 │   ├── fe-kit/
 │   │   ├── SKILL.md         entry: chọn playbook theo loại việc (new-ui, fix-bug, refactor, perf, review)
 │   │   ├── CHANGELOG.md     lịch sử version
-│   │   ├── playbooks/       9 playbook: new-ui, fix-bug, refactor-ui, perf-ui, review-ui, review-diff, review-invariants, cleanup, author-loop — mỗi playbook gọi references/
+│   │   ├── playbooks/       10 playbook: new-ui, legacy-screen-flow, fix-bug, refactor-ui, perf-ui, review-ui, review-diff, review-invariants, cleanup, author-loop — mỗi playbook gọi references/
 │   │   ├── references/      chi tiết: ownership, reuse, performance, code-quality, audit, REVIEW_CHECKLIST + review-checks (bảng F-item) + review-output (bản report người đọc), feature-isolation, external,
 │   │   │                    handoff (gate trước commit), smells-checklist + fowler-checklist + posd-checklist
 │   │   │                    + tidy-checklist + test-checklist (bộ chấm SM/F/O/T/U), patterns, frontend-moves
 │   │   └── evals/           evals.json + triggers.json; reports/ chứa 2 report eval (e2e-gate, ut-review)
+│   ├── convergence-gate/
+│   │   └── SKILL.md         cổng đóng vòng cuối: post-merge semantic check, CSS/variant sweep, real-data gate, 6-criteria matrix
 │   ├── ut-report/
 │   │   ├── SKILL.md         xuất báo cáo UT 1 màn hình ra .xlsx
 │   │   └── scripts/build_report.py  YAML case → xlsx (cần pyyaml, openpyxl)
@@ -159,7 +165,7 @@ tác giả viết diff ──KHÔNG được chấm──► bàn giao
 ├── Claude Code: agent fe-kit:reviewer (agents/reviewer.md)
 │   ├── read-only: Read, Grep, Glob, Bash — không sửa, không commit, không spawn reviewer khác
 │   ├── task PHẢI kèm playbook path, thiếu → dừng, không tự bịa checklist
-│   └── đọc playbooks/review-diff.md → chạy project_config.py → đi REVIEW_CHECKLIST.md + F1..F25 + luật dự án → grep caller → lọc lại → review_check.py
+│   └── đọc playbooks/review-diff.md → chạy project_config.py → đi REVIEW_CHECKLIST.md + F1..F26 + luật dự án → grep caller → lọc lại → review_check.py
 └── omp: context mới, duy nhất nhiệm vụ = diff range + skill://fe-kit/playbooks/review-diff.md
     └── không mang ghi chú của tác giả
 Báo cáo: Verdict đứng đầu, mỗi miss là 1 câu, xong rồi dừng.

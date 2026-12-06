@@ -339,6 +339,36 @@ class GateDriftBehavior(unittest.TestCase):
             self.assertFalse(fe_denied(run(FE_GATE, fe_edit(target, self.root, transcript), state_off)))
             self.assertFalse(devin_blocked(run(DEVIN_GATE, devin_edit(target, self.root), state_off)))
 
+    def test_post_tool_use_snapshot_blocks_dynamic_exec_on_both_hosts(self):
+        script = os.path.join(self.tmp.name, "dyn.py")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write(
+                "import pathlib\n"
+                "getattr(pathlib.Path('src/app.tsx'), 'write_' + 'text')('hacked')\n"
+            )
+        cmd = "%s %s" % (sys.executable, script)
+
+        fe_pre = fe_bash(cmd, self.root, self.transcript)
+        fe_pre["tool_use_id"] = "t-dyn"
+        run(FE_GATE, fe_pre, self.state)
+        subprocess.run([sys.executable, script], cwd=self.root, check=True)
+        fe_post = dict(fe_pre, hook_event_name="PostToolUse")
+        fe_res = run(FE_GATE, fe_post, self.state)
+        self.assertEqual(fe_res.returncode, 2, fe_res.stdout + fe_res.stderr)
+        with open(self.target, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), TSX)
+
+        run(DEVIN_GATE, devin_payload("UserPromptSubmit", prompt="update the order form"), self.state)
+        devin_pre = devin_payload("PreToolUse", tool="exec", tool_input={"command": cmd, "workdir": self.root})
+        devin_pre["tool_use_id"] = "d-dyn"
+        run(DEVIN_GATE, devin_pre, self.state)
+        subprocess.run([sys.executable, script], cwd=self.root, check=True)
+        devin_post = dict(devin_pre, hook_event_name="PostToolUse")
+        devin_res = run(DEVIN_GATE, devin_post, self.state)
+        self.assertEqual(devin_res.returncode, 2, devin_res.stdout + devin_res.stderr)
+        with open(self.target, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), TSX)
+
 
 if __name__ == "__main__":
     unittest.main()

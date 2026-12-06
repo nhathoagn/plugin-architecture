@@ -110,7 +110,7 @@ Before finishing:
 - Challenge duplicated state, validation, or data resolution.
 - Confirm the code lives in the canonical owner.
 - Confirm the reuse decision still holds.
-- Confirm loading, error, and empty states are handled where the data or action is owned.
+- Confirm loading, error, and empty states are handled where the data or action is owned, and the shown/hidden/collapsed/disabled state of every screen region (filter, header/summary, result table, detail panel, action buttons, error banner) is verified after rerender, validation error, lookup return, or postback — never text/messages alone.
 - Confirm props and types are narrow enough for the responsibility.
 - Confirm interactive elements have accessible names and keyboard support where relevant.
 - Confirm list keys are stable.

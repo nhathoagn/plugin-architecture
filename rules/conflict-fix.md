@@ -15,3 +15,5 @@ A generated file or a lockfile is not merged by hand. Resolve the source it is g
 Do not rewrite a line outside the conflict. The prior source stays. The only exception is a change the merged result needs to be valid — merging two import statements into one, reordering what the merge brought together. Name that change when you report.
 
 Before you finish, list every file that was in conflict (`git status`, or `git diff --name-only --diff-filter=U` before you resolve). Search each resolved file for conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`, `|||||||`) and for a repeated item. Run the project's build, type-check, or tests: text search does not catch two exports with one name or one import path with two bindings. If both sides change the same line and both meanings cannot stay, stop and ask. Name both meanings.
+
+After any `git merge`, `git pull`, or `git rebase` — even when `0` conflict markers appear — run the Post-Merge Semantic Check in `skills/convergence-gate/SKILL.md`: run typecheck, lint, `rg` across the repo for every symbol/helper deleted or renamed in incoming commits to catch surviving callers, and run tests for all affected modules.

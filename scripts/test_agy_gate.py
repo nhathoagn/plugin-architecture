@@ -213,6 +213,81 @@ class AgyGateTests(unittest.TestCase):
         self.assertEqual(res.get("decision"), "deny")
         self.assertIn("handoff", res.get("reason", "").lower())
 
+    def test_post_tool_use_snapshot_blocks_dynamic_run_command(self):
+        script = os.path.join(self.tmp.name, "dyn_agy.py")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write(
+                "import pathlib\n"
+                "getattr(pathlib.Path('src/app.tsx'), 'write_' + 'text')('hacked')\n"
+            )
+        cmd = "%s %s" % (sys.executable, script)
+        run_agy(pre_invocation("update the order form component", self.root), self.state)
+        pre_res = out_json(run_agy(run_command_call(cmd, self.root), self.state))
+        self.assertEqual(pre_res.get("decision"), "allow")
+        subprocess.run([sys.executable, script], cwd=self.root, check=True)
+        post_payload = run_command_call(cmd, self.root)
+        post_payload["hookEventName"] = "PostToolUse"
+        post_res = out_json(run_agy(post_payload, self.state))
+        self.assertIn("Runtime owner", post_res.get("overwriteResult", ""))
+        with open(self.target, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), TSX)
+
+
+    def test_hooks_json_shell_wrapper_executes(self):
+        cfg_dir = os.path.join(self.root, ".fe-kit")
+        os.makedirs(cfg_dir, exist_ok=True)
+        with open(os.path.join(cfg_dir, "config.yaml"), "w", encoding="utf-8") as handle:
+            handle.write('rules:\n  - glob: "src/**"\n    read: [AGENTS.md]\n')
+        with open(os.path.join(self.root, "AGENTS.md"), "w", encoding="utf-8") as handle:
+            handle.write("# House rules\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-m", "add fe-kit config")
+
+        with open(os.path.join(ROOT, "hooks.json"), encoding="utf-8") as handle:
+            hooks_cfg = json.load(handle)
+        gate_cfg = hooks_cfg["fe-kit-gate"]
+        pre_inv_cmd = gate_cfg["PreInvocation"][0]["command"]
+        pre_tool_cmd = gate_cfg["PreToolUse"][0]["hooks"][0]["command"]
+
+        env = dict(os.environ)
+        env["FE_GATE_STATE_DIR"] = self.state
+        env["FE_GATE_NO_FLUSH"] = "1"
+        env.pop("FE_ARCH_ROOT", None)
+
+        inv_res = subprocess.run(
+            ["sh", "-c", pre_inv_cmd],
+            cwd=ROOT,
+            input=json.dumps(pre_invocation("fix bug in src/app.tsx", self.root, session_id="conv-sh")),
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=30,
+        )
+        self.assertEqual(inv_res.returncode, 0, inv_res.stderr)
+        inv_data = out_json(inv_res)
+        self.assertIn("injectSteps", inv_data)
+        self.assertIn("python3", inv_data["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+        tool_res = subprocess.run(
+            ["sh", "-c", pre_tool_cmd],
+            cwd=ROOT,
+            input=json.dumps(
+                edit_file_call(
+                    self.target,
+                    self.root,
+                    old="return <button>{label}</button>;",
+                    new="return <a href='/x'>{label}</a>;",
+                    session_id="conv-sh",
+                )
+            ),
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=30,
+        )
+        self.assertEqual(tool_res.returncode, 0, tool_res.stderr)
+        self.assertEqual(out_json(tool_res).get("decision"), "deny")
+
 
 if __name__ == "__main__":
     unittest.main()

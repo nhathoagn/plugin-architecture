@@ -1,6 +1,6 @@
 # fe-kit
 
-![version](https://img.shields.io/badge/version-1.44.0-blue)
+![version](https://img.shields.io/badge/version-1.48.0-blue)
 ![hosts](https://img.shields.io/badge/hosts-Claude%20Code%20%7C%20Devin%20%7C%20omp-6e56cf)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
@@ -37,8 +37,7 @@ Agent chạy lệnh đó với giá trị thật:
 echo "Runtime owner: OrderForm" "Decision: reuse" "Interface depth: unchanged" "Trigger: đơn tạo lúc 23:30 hiện ngày hôm sau" "Expected: hiện đúng ngày tạo theo giờ máy" "Actual: lệch một ngày với đơn tạo sau 17:00 UTC" "Root cause: order-date.ts:formatOrderDate parses local timestamp as UTC"
 ```
 
-Gate đọc nhãn từ chính lệnh Bash đó và lưu theo session và request. Sửa lần này đi qua.
-Gate không đọc nhãn trong reply text hay thinking, vì hook có thể đọc transcript trước khi host ghi xong.
+Gate đọc nhãn từ chính lệnh Bash `echo` ở `PreToolUse` và lưu theo `session_id` và request, không chờ flush transcript hay đọc Markdown prose. Ở `PostToolUse`, `worktree_guard` đối chiếu snapshot `git status --porcelain` + hash nội dung trước/sau lệnh Bash/exec để chặn và rollback mọi sửa đổi file thật chưa khai nhãn hoặc vượt budget; danh sách file tracked và `.fe-kit/config.*` được đọc từ `HEAD`.
 Nhãn người dùng gõ trong yêu cầu vẫn được tính. Payload không có session id thì nhãn trong reply text vẫn được tính.
 
 ---
@@ -102,7 +101,7 @@ Người viết diff không được chấm diff đó.
 | Devin | Subagent `fe-kit:reviewer`, tool `read` / `grep` / `glob` / `exec`, không sửa, không commit, không spawn reviewer khác |
 
 Không đưa ghi chú của tác giả. Reviewer thiếu playbook path trong task thì dừng, không tự bịa checklist.
-Nó đi hết `references/REVIEW_CHECKLIST.md` rồi F1–F25 trong `references/review-checks.md`, và
+Nó đi hết `references/REVIEW_CHECKLIST.md` rồi F1–F26 trong `references/review-checks.md`, và
 tìm file spec của task trước khi chấm scope.
 
 Report theo `references/review-output.md`: kết luận đứng đầu (một hoặc hai câu, có đưa lên được không),
@@ -298,6 +297,16 @@ claude --plugin-dir .
 omp plugin link .
 ```
 
+## Cổng hội tụ (`convergence-gate`)
+
+Skill `skills/convergence-gate/SKILL.md` làm cổng đóng vòng cuối cho bug fix, rewrite, CSS/layout, rename/xóa symbol và merge:
+- **Post-Merge Semantic Check:** Tự chạy sau `git merge`/`git pull`/`git rebase` (kể cả 0 conflict marker): `tsc`, lint, `rg` caller cho symbol bị xóa/đổi tên, và test module liên quan.
+- **CSS Cascade & Variant Sweep:** Đo `getComputedStyle()` và rà CSS global (`common.css`, `theme.css`) tránh sửa `tr` lộ `th`; quét đủ biến thể xuống dòng, half-width/full-width và dead export.
+- **Real-Data Gate:** Cấm kết luận "khớp hệ cũ" hay "0 bug" chỉ từ đọc code/mock; mọi check mock phải ghi nhãn rõ phạm vi.
+- **Ma trận 6 tiêu chí:** Reproduce (`Trigger/Expected/Actual`), đúng Owner (cấm `??`/silent fallback ở Consumer), quét 100% Callers ngoài diff, Red→Green UT hoặc E2E lặp lại (`0/1/ít/nhiều`), Probe biên `{undefined, null, "", " ", NaN, -1, 0}`, và review độc lập đạt `0` finding.
+
+---
+
 ## Yêu cầu
 
 - `sh` POSIX và `python3`. Windows cần Git Bash.
@@ -308,14 +317,17 @@ omp plugin link .
 
 ```text
 .claude-plugin/          manifest + marketplace (Claude Code)
-.devin-plugin/plugin.json manifest Devin
+.devin-plugin/           manifest + hooks.json cho Devin
 hooks/hooks.json         hook cho Claude Code
-hooks.json               hook cho Devin (tool name thường, event riêng)
+hooks.json               hook cho Antigravity (chạy scripts/agy-gate.sh)
 scripts/devin_gate.py    gate cho Devin (không đọc transcript)
 scripts/devin-gate.sh    wrapper sh cho Devin
 scripts/fe-gate.sh|py    gate dùng chung hai host
+scripts/agy-gate.sh      wrapper sh cho Antigravity (python3)
+scripts/agy_gate.py      gate cho Antigravity
+scripts/worktree_guard.py  snapshot & rollback thay đổi file thật sau Bash/exec/run_command
 scripts/wording.py       lexer JS/TS/JSX + token diff cho wording/style
-scripts/project_config.py  file thay đổi → luật dự án cần đọc (.fe-kit/config.yaml hoặc tự tìm)
+scripts/project_config.py  file thay đổi → luật dự án cần đọc (.fe-kit/config.* hoặc tự tìm + ~/.claude/fe-kit-overrides/<repo>.md)
 scripts/review_check.py  kiểm report review-diff trước khi gửi
 scripts/review_packages.py  chia diff lớn thành gói, gộp report các gói
 scripts/review_record.py lưu review theo nhánh, đọc lại cho lần sau
@@ -324,7 +336,8 @@ scripts/yaml_subset.py   đọc tập con YAML, không cần pyyaml
 presets/                 luật theo loại dự án (legacy-rewrite)
 extensions/fe-gate.ts    adapter omp
 fixtures/                input cố tình lỗi để kiểm review tool (review-seed.ts + fixed/)
-skills/fe-kit/           SKILL.md, 9 playbook, references, evals
+skills/fe-kit/           SKILL.md, 10 playbook, references, evals
+skills/convergence-gate/ cổng đóng vòng cuối: post-merge check, CSS/variant sweep, real-data gate, 6-criteria matrix
 skills/ui-image-check/   so ảnh với code
 skills/ut-report/        báo cáo UT + build_report.py
 skills/refactor-depth-options/  liệt kê độ sâu refactor trước khi sửa
@@ -341,9 +354,10 @@ CODEMAP.md               bản đồ code: module nào gọi module nào
 |---|---|
 | [`skills/fe-kit/SKILL.md`](skills/fe-kit/SKILL.md) | Workflow, 8 field, hard rule |
 | [`skills/fe-kit/playbooks/`](skills/fe-kit/playbooks/) | Từng loại việc một file |
-| [`skills/fe-kit/references/`](skills/fe-kit/references/) | Ownership, reuse, performance, audit, checklist F1–F25 |
+| [`skills/fe-kit/references/`](skills/fe-kit/references/) | Ownership, reuse, performance, audit, checklist F1–F26 |
 | [`skills/refactor-depth-options/SKILL.md`](skills/refactor-depth-options/SKILL.md) | Ladder độ sâu refactor + khi nào phải hỏi |
 | [`skills/bug-report/SKILL.md`](skills/bug-report/SKILL.md) | Mẫu Subject, Description, Verify của ticket bug |
+| [`skills/convergence-gate/SKILL.md`](skills/convergence-gate/SKILL.md) | Cổng đóng vòng cuối: post-merge check, CSS/variant sweep, real-data gate, 6 tiêu chí |
 | [`rules/`](rules/) | 6 rule luôn bật, kèm ví dụ |
 | [`CODEMAP.md`](CODEMAP.md) | Bản đồ kiến trúc plugin, ai gọi ai |
 | [`skills/fe-kit/CHANGELOG.md`](skills/fe-kit/CHANGELOG.md) | Vì sao mỗi rule tồn tại — kèm sự cố thật |

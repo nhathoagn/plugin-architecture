@@ -1,9 +1,11 @@
 import glob
+import hashlib
 import json
 import os
 import re
 import sys
 import subprocess
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 try:
@@ -30,6 +32,10 @@ try:
     import handoff
 except Exception:
     handoff = None
+try:
+    import worktree_guard
+except Exception:
+    worktree_guard = None
 
 # The hook payload is UTF-8. Windows Python decodes stdin as cp1252 by default, which breaks Vietnamese prompts.
 raw = sys.stdin.buffer.read().decode("utf-8", errors="replace").strip()
@@ -188,6 +194,8 @@ def git_commit(command, cwd, depth=0):
     return None
 
 def handoff_disabled(root):
+    if gate_scope is not None:
+        return gate_scope.handoff_disabled(root, allow_uncommitted=not bool(event.get("session_id")))
     if not project_config:
         return False
     try:
@@ -218,15 +226,73 @@ def commit_block(root, all_files, bug=False):
         % (handoff.HANDOFF_PATH, handoff_script(), root)
     )
 
+def label_session():
+    # omp writes a new transcript file on every call, so the session id comes first.
+    session = event.get("session_id") or ""
+    if session:
+        return "session:" + session
+    transcript = event.get("transcript_path") or ""
+    return "transcript:" + os.path.normcase(os.path.abspath(transcript)) if transcript else ""
+
+def project_root(start):
+    env_root = os.environ.get("CLAUDE_PROJECT_DIR") or ""
+    if env_root and os.path.isdir(env_root):
+        return env_root
+    root = gate_scope.repo_root(start) if gate_scope and start else None
+    return root or start or ""
+
+def _session_state_dir():
+    return os.environ.get("FE_GATE_STATE_DIR") or os.path.join(tempfile.gettempdir(), "fe-kit-gate")
+
+def _session_state_path():
+    sid = event.get("session_id") or ""
+    if not sid:
+        return ""
+    key = hashlib.sha1(("fe|" + sid).encode("utf-8")).hexdigest()
+    return os.path.join(_session_state_dir(), "fe-" + key + ".json")
+
+def load_session_state():
+    sp = _session_state_path()
+    if not sp:
+        return {}
+    try:
+        with open(sp, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+def save_session_state(data):
+    sp = _session_state_path()
+    if not sp:
+        return False
+    try:
+        os.makedirs(_session_state_dir(), exist_ok=True)
+        tmp = sp + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False)
+        os.replace(tmp, sp)
+        return True
+    except OSError:
+        return False
+
+session_state = load_session_state()
+
+tool_use_id = event.get("tool_use_id") or ""
 commit = None
 command = ""
+declared = []
 if tool_name == "Bash" and isinstance(tool_input, dict):
     command = tool_input.get("command") or ""
     if name == "PreToolUse":
         commit = git_commit(command, cwd)
     path = bash_target.write_target(command, cwd) if bash_target else ""
     declared = label_store.declared_lines(command) if label_store and not path else []
-    if not path and not declared and not commit:
+    if name == "PreToolUse" and not path and not declared and not commit:
+        # Snapshot the worktree before any non-declaration Bash command runs so PostToolUse can
+        # detect and roll back dynamic scripts or redirects that evade static parsing.
+        if worktree_guard is not None:
+            worktree_guard.capture_snapshot(project_root(cwd), cwd, label_session(), tool_use_id)
         # A rejected declaration must say why, or the agent runs it again and reads the same deny.
         if label_store and label_store.LABEL_RE.search(command):
             note = "fe-kit could not read a declaration from this command. " + (
@@ -508,6 +574,9 @@ def latest_user_text(path):
     return latest_user_request(path)[0]
 
 def user_is_bug(path):
+    # Session state captured on UserPromptSubmit wins when transcript is empty or matches the active prompt.
+    if _use_session_state_for_prompt(path):
+        return bool(session_state.get("bug"))
     # The latest task decides, so an old bug report does not gate later work.
     return bug_signal(latest_user_text(path))
 
@@ -559,6 +628,8 @@ def reproduce_found():
     return found
 
 def person_text_turn_count(path):
+    if _use_session_state_for_prompt(path):
+        return int(session_state.get("turn") or 0)
     # Only real text turns from the user count; [image] and interrupts do not lift a budget block.
     count = 0
     for entry in parse_transcript(path):
@@ -594,20 +665,24 @@ def subagent_transcript():
     matches = glob.glob(os.path.join(session_dir, "subagents", "**", "agent-%s.jsonl" % agent_id), recursive=True)
     return matches[0] if matches else ""
 
-def label_session():
-    # omp writes a new transcript file on every call, so the session id comes first.
-    session = event.get("session_id") or ""
-    if session:
-        return "session:" + session
-    transcript = event.get("transcript_path") or ""
-    return "transcript:" + os.path.normcase(os.path.abspath(transcript)) if transcript else ""
-
 def payload_prompt_id():
     # Claude Code sends one UUID per user prompt on every hook call of that turn.
     value = event.get("prompt_id")
     return value if isinstance(value, str) and value else ""
 
+def _use_session_state_for_prompt(path):
+    if not (event.get("session_id") and session_state.get("request")):
+        return False
+    if not path or not os.path.isfile(path):
+        return True
+    pid = payload_prompt_id()
+    if pid and pid in (session_state.get("prompt_ids") or []):
+        return True
+    return not latest_user_text(path)
+
 def own_request_id(path):
+    if _use_session_state_for_prompt(path):
+        return session_state.get("request") or payload_prompt_id()
     # The active request is the latest non-continuation user message. A rotating prompt id
     # counts only when it belongs to that same head message: a continuation turn (an "ok",
     # an image-only screenshot) shares the request of the message it continues.
@@ -637,6 +712,40 @@ def request_boundary(entries):
             boundary = index
     return boundary
 
+def failed_declared_lines(path, request_id):
+    # Lines from an echo whose tool_result explicitly failed without a matching success.
+    if not label_store or not path or not os.path.isfile(path):
+        return set()
+    entries = parse_transcript(path)
+    success = set()
+    errored = set()
+    for entry in entries:
+        for tool_id, is_error in entry_tool_results(entry):
+            if is_error:
+                errored.add(tool_id)
+            else:
+                success.add(tool_id)
+    if not errored:
+        return set()
+    boundary = request_boundary(entries)
+    succeeded_lines = set()
+    failed_lines = set()
+    for index, entry in enumerate(entries):
+        if entry.get("type") != "assistant":
+            continue
+        item_id = entry_request_id(entry)
+        if item_id and request_id:
+            if item_id != request_id:
+                continue
+        elif index < boundary:
+            continue
+        for tool_id, cmd in entry_bash_calls(entry):
+            if tool_id in success:
+                succeeded_lines.update(label_store.declared_lines(cmd))
+            elif tool_id in errored:
+                failed_lines.update(label_store.declared_lines(cmd))
+    return failed_lines - succeeded_lines
+
 def transcript_declarations(path, request_id):
     # A declaration counts only when its prompt matches and the echo actually ran.
     if not label_store or not request_id or not path or not os.path.isfile(path):
@@ -659,52 +768,21 @@ def transcript_declarations(path, request_id):
                 continue
         elif index < boundary:
             continue
-        for tool_id, command in entry_bash_calls(entry):
+        for tool_id, cmd in entry_bash_calls(entry):
             if tool_id in success:
-                lines.extend(label_store.declared_lines(command))
+                lines.extend(label_store.declared_lines(cmd))
     return lines
 
-def promote_declarations(transcript):
-    # The store saves labels before the echo runs. Promote them once the transcript
-    # shows the echo call succeeded — independent of prompt-id matching, because hosts
-    # differ in what they write per entry.
-    if not label_store or not transcript or not os.path.isfile(transcript):
-        return
-    entries = parse_transcript(transcript)
-    success = set()
-    for entry in entries:
-        for tool_id, is_error in entry_tool_results(entry):
-            if not is_error:
-                success.add(tool_id)
-    if not success:
-        return
-    proven = []
-    for entry in entries:
-        if entry.get("type") != "assistant":
-            continue
-        for tool_id, command in entry_bash_calls(entry):
-            if tool_id in success:
-                proven.extend(label_store.declared_lines(command))
-    if not proven:
-        return
-    own = event.get("agent_id") or ""
-    own_request = own_request_id(transcript)
-    main_request = latest_user_request(transcript)[1] if own else own_request
-    for agent_id, request in (("", main_request),) + (((own, own_request),) if own else ()):
-        label_store.promote(label_session(), agent_id, request, proven)
-
 def declared_texts():
-    # Labels from an echo declaration of the latest request. A subagent also sees the main agent's labels.
+    # Labels stored per session_id/request_id when echo runs at PreToolUse; falls back to
+    # transcript declarations only for legacy/stateless callers without state-store hits.
     if not label_store:
         return []
     main = event.get("transcript_path") or ""
     own = event.get("agent_id") or ""
     own_request = own_request_id(main)
-    main_request = latest_user_request(main)[1] if own else own_request
-    # Promotion comes before the load: a saved-but-never-executed declaration must stay shut.
-    promote_declarations(main)
-    if own:
-        promote_declarations(subagent_transcript())
+    main_request = own_request if _use_session_state_for_prompt(main) else (latest_user_request(main)[1] if own else own_request)
+    failed_main = failed_declared_lines(main, main_request)
     agent_ids = [""]
     if own:
         agent_ids.append(own)
@@ -712,16 +790,19 @@ def declared_texts():
     for agent_id in agent_ids:
         request = own_request if agent_id else main_request
         lines = label_store.load(label_session(), agent_id, request)
+        if failed_main and not agent_id:
+            lines = [line for line in lines if line not in failed_main]
         if lines:
             texts.append("\n".join(lines))
-    transcripts = [(main, main_request)]
-    own_transcript = subagent_transcript() if own else ""
-    if own_transcript:
-        transcripts.append((own_transcript, own_request))
-    for transcript, request in transcripts:
-        lines = transcript_declarations(transcript, request)
-        if lines:
-            texts.append("\n".join(lines))
+    if not texts:
+        transcripts = [(main, main_request)]
+        own_transcript = subagent_transcript() if own else ""
+        if own_transcript:
+            transcripts.append((own_transcript, own_request))
+        for transcript, request in transcripts:
+            lines = transcript_declarations(transcript, request)
+            if lines:
+                texts.append("\n".join(lines))
     return texts
 
 def declared_only():
@@ -737,6 +818,8 @@ def scoped_entries():
     if declared_only():
         # Text a person typed and a compact summary are in the transcript before the hook runs.
         entries = [(role, text) for role, text in entries if role != "assistant"]
+    if _use_session_state_for_prompt(event.get("transcript_path") or "") and session_state.get("prompt"):
+        entries.append(("user", session_state.get("prompt")))
     entries.extend(("declared", text) for text in declared_texts())
     return entries
 
@@ -958,9 +1041,9 @@ FLUSH_WAIT_SECONDS = 0.3
 
 # A conflict resolution is a merge, not a bug fix, even when the user said the merge failed.
 if name == "PreToolUse" and tool_name == "Bash" and not path and not commit:
-    # A declaration is allowed. Its labels are saved for the gated edits of the same request.
+    # A declaration is allowed. Its labels are saved immediately by session_id/request_id.
     transcript = event.get("transcript_path") or ""
-    saved = label_store.save(label_session(), event.get("agent_id") or "", own_request_id(transcript), declared, executed=False)
+    saved = label_store.save(label_session(), event.get("agent_id") or "", own_request_id(transcript), declared, executed=True)
     note = "fe-kit recorded these labels for this request: %s. Retry the edit now." % "; ".join(declared)
     if not saved and declared_only():
         note = "fe-kit could not save the labels, because the state folder is not writable. Tell the user."
@@ -1012,27 +1095,22 @@ if name == "PreToolUse" and gated_view and not gate_open_after_flush(bug_edit):
     }))
     sys.exit(0)
 
-def project_root(start):
-    env_root = os.environ.get("CLAUDE_PROJECT_DIR") or ""
-    if env_root and os.path.isdir(env_root):
-        return env_root
-    root = gate_scope.repo_root(start) if gate_scope and start else None
-    return root or start or ""
-
 def repo_tracked_files(root):
-    # Repo-relative paths for matching a bare Root cause file name; empty outside a repo.
+    # Committed HEAD paths for matching a bare Root cause file name; empty outside a repo.
+    if gate_scope is not None:
+        return gate_scope.head_files(root)
     if not root or not os.path.isdir(root):
         return []
     try:
         result = subprocess.run(
-            ["git", "-C", root, "ls-files"],
+            ["git", "-C", root, "ls-tree", "-r", "-z", "--name-only", "HEAD"],
             capture_output=True, text=True, timeout=10, check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
         return []
     if result.returncode != 0:
         return []
-    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    return [line for line in result.stdout.split("\0") if line]
 
 def budget_targets():
     # Every product-code file this edit writes. A Bash write lists them all; a plain
@@ -1170,11 +1248,14 @@ def review_context():
 
 def project_config_context():
     # Only a repo that wrote a config gets this line, because the fallback search needs no reminder.
-    if not project_config or not os.path.isfile(os.path.join(project_root(cwd), project_config.CONFIG_PATH)):
+    if not project_config:
+        return ""
+    cfg_rel = project_config.find_config_path(project_root(cwd))
+    if not cfg_rel:
         return ""
     return ("This repo has %s. Before the first edit, run `%s --files <each file you will change>` "
             "and read each `read:` line. Use its `gate:` commands to verify."
-            % (project_config.CONFIG_PATH, project_rules_command("author")))
+            % (cfg_rel, project_rules_command("author")))
 
 def rule_bundle():
     return load_rule("reuse-duplication.md") + "\n\n" + load_rule("modules.md") + "\n\n" + load_rule("comments.md")
@@ -1269,7 +1350,76 @@ if name == "PreCompact":
         )
     sys.exit(0)
 
+PROMPT_LABEL_RE = re.compile(
+    r"^\s*(?:[-*]\s*)?(?:Runtime owner|Decision|Interface depth|Trigger|Steps?|Expected|Actual|Root cause)[*_]*[:：].+$",
+    re.I | re.M,
+)
+
+def is_real_text_prompt(text):
+    stripped = (text or "").strip()
+    return bool(stripped) and stripped != "[image]" and not stripped.startswith("[Request interrupted")
+
 if name == "PostToolUse":
+    if tool_name == "Bash" and worktree_guard is not None:
+        changed_files, snap = worktree_guard.diff_snapshot(
+            project_root(cwd), cwd, label_session(), tool_use_id, GATED_EXT_RE
+        )
+        if changed_files:
+            post_bug = not repo_in_conflict(cwd) and user_is_bug(event.get("transcript_path") or "")
+            if not gate_open(post_bug):
+                worktree_guard.rollback_changes(project_root(cwd), snap, changed_files)
+                path = changed_files[0]
+                reason = (
+                    "fe-kit: declare labels first. This is a required fe-kit step, not a plugin error. "
+                    "Run this Bash command with each <...> replaced by a real value, then retry: "
+                    + declare_command(post_bug) + " . "
+                )
+                if post_bug:
+                    reason += DENY_BUG_REASON + " "
+                reason += missing_note(post_bug)
+                fail(reason)
+            if post_bug and label_store:
+                budgets = [gate_scope.bug_file_budget(t, cwd) for t in changed_files] if gate_scope else [label_store.BUG_FILE_BUDGET]
+                int_budgets = [b for b in budgets if isinstance(b, int)]
+                budget = min(int_budgets) if int_budgets else None
+                if budget is not None:
+                    root = project_root(cwd)
+                    transcript = event.get("transcript_path") or ""
+                    rc_files = label_store.extract_root_cause_files(scoped_entries())
+                    allowed, existing, blocked, detail = label_store.check_and_record_bug_files(
+                        label_session(),
+                        "",
+                        own_request_id(transcript),
+                        changed_files,
+                        root=root,
+                        turn=person_text_turn_count(transcript),
+                        limit=budget,
+                        root_cause_files=rc_files,
+                        repo_files=repo_tracked_files(root) if rc_files else None,
+                    )
+                    if not allowed:
+                        worktree_guard.rollback_changes(project_root(cwd), snap, blocked)
+                        if detail.get("kind") == "alignment":
+                            deny = label_store.root_cause_mismatch_reason(detail.get("declared") or [], existing, blocked, root)
+                        else:
+                            deny = label_store.bug_budget_reason(existing, blocked, root, limit=detail.get("limit") or budget)
+                        fail(deny)
+            errors = []
+            for target_file in changed_files:
+                if file_has_markers(target_file):
+                    errors.append(
+                        "Conflict markers remain in %s. Finish the resolution before the next edit." % target_file
+                    )
+                rule_error = run_repo_rules(cwd, target_file)
+                if rule_error:
+                    errors.append(rule_error)
+            if errors:
+                fail("\n".join(errors))
+            if post_bug:
+                emit(name, [
+                    "Write or update the unit test beside the owner. It must fail on Actual and pass on Expected. For a text check, include undefined, null, empty, leading space, and trailing space. Then re-run that test and the reproduction."
+                ])
+        sys.exit(0)
     errors = []
     if file_has_markers(full_path):
         errors.append(
@@ -1294,6 +1444,30 @@ if name == "SessionStart" and event.get("source") == "compact" and transcript_ha
     if project_config_context():
         bodies.append(project_config_context())
 elif name == "UserPromptSubmit":
+    if event.get("session_id"):
+        if is_real_text_prompt(prompt):
+            session_state["turn"] = int(session_state.get("turn") or 0) + 1
+        pid = payload_prompt_id()
+        if not is_continuation(prompt):
+            req_key = pid or hashlib.sha1((str(session_state.get("turn") or 0) + "|" + prompt.strip()).encode("utf-8")).hexdigest()
+            session_state["request"] = req_key
+            session_state["prompt"] = prompt
+            session_state["bug"] = bool(bug_hit)
+            session_state["prompt_ids"] = [pid] if pid else []
+            if prompt_hit or bug_hit:
+                session_state["frontend"] = True
+        else:
+            req_key = session_state.get("request") or ""
+            pids = session_state.get("prompt_ids") or []
+            if pid and pid not in pids:
+                pids.append(pid)
+                session_state["prompt_ids"] = pids
+            if is_real_text_prompt(prompt) and label_store and label_session() and req_key:
+                label_store.approve_bug_budget(label_session(), "", req_key)
+        prompt_labels = PROMPT_LABEL_RE.findall(prompt)
+        if prompt_labels and label_store and label_session() and req_key:
+            label_store.save(label_session(), "", req_key, prompt_labels, executed=True)
+        save_session_state(session_state)
     if prompt_hit or bug_hit:
         bodies.append(load_rule("fe-implementation.md"))
         if project_config_context():
@@ -1305,6 +1479,8 @@ elif name == "UserPromptSubmit":
     if conflict_hit or repo_in_conflict(cwd):
         bodies.append(load_rule("conflict-fix.md"))
 elif name == "PreToolUse":
+    if tool_name == "Bash" and worktree_guard is not None:
+        worktree_guard.capture_snapshot(project_root(cwd), cwd, label_session(), tool_use_id)
     if path_hit:
         bodies.append(load_rule("fe-implementation.md"))
     if source_hit:

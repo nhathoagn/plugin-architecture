@@ -41,6 +41,10 @@ try:
     import handoff
 except Exception:
     handoff = None
+try:
+    import worktree_guard
+except Exception:
+    worktree_guard = None
 
 raw = sys.stdin.buffer.read().decode("utf-8", errors="replace").strip()
 if not raw:
@@ -201,6 +205,8 @@ def git_commit(command, start_cwd, depth=0):
 
 
 def handoff_disabled(root):
+    if gate_scope is not None:
+        return gate_scope.handoff_disabled(root, allow_uncommitted=not bool(session_id))
     if not project_config:
         return False
     try:
@@ -234,6 +240,16 @@ def commit_block(root, all_files, bug=False):
     )
 
 
+def project_root(start):
+    root = gate_scope.repo_root(start) if gate_scope and start else None
+    return root or start or ""
+
+
+def label_session():
+    return "agy-session:" + session_id if session_id else ""
+
+
+tool_use_id = (tool_call.get("id") or "") if isinstance(tool_call, dict) else ""
 commit = None
 command = ""
 declared = []
@@ -244,6 +260,8 @@ if tool_name == "run_command":
     path = bash_target.write_target(command, cwd) if bash_target else ""
     declared = label_store.declared_lines(command) if label_store and not path else []
     if hook_event_name == "PreToolUse" and not path and not declared and not commit:
+        if worktree_guard is not None:
+            worktree_guard.capture_snapshot(project_root(cwd), cwd, label_session(), tool_use_id)
         print(json.dumps({"decision": "allow"}))
         sys.exit(0)
 
@@ -370,10 +388,6 @@ PROMPT_LABEL_RE = re.compile(
     r"^\s*(?:[-*]\s*)?(?:Runtime owner|Decision|Interface depth|Trigger|Steps?|Expected|Actual|Root cause)[*_]*[:：].+$",
     re.I | re.M,
 )
-
-
-def label_session():
-    return "agy-session:" + session_id if session_id else ""
 
 
 def declared_texts():
@@ -696,30 +710,27 @@ def load_rule(filename):
     return re.sub(r"^---\n.*?\n---\n*", "", text, count=1, flags=re.S).strip()
 
 
-def project_root(start):
-    root = gate_scope.repo_root(start) if gate_scope and start else None
-    return root or start or ""
-
-
 def repo_tracked_files(root):
+    if gate_scope is not None:
+        return gate_scope.head_files(root)
     if not root or not os.path.isdir(root):
         return []
     try:
         result = subprocess.run(
-            ["git", "-C", root, "ls-files"],
+            ["git", "-C", root, "ls-tree", "-r", "-z", "--name-only", "HEAD"],
             capture_output=True, text=True, timeout=10, check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
         return []
     if result.returncode != 0:
         return []
-    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    return [line for line in result.stdout.split("\0") if line]
 
 
 def project_rules_command(mode):
     script = os.path.join(plugin_root(), "scripts", "project_config.py").replace("\\", "/")
     root = (project_root(cwd) or ".").replace("\\", "/")
-    return 'python "%s" --root "%s" --mode %s' % (script, root, mode)
+    return 'python3 "%s" --root "%s" --mode %s' % (script, root, mode)
 
 
 def review_context():
@@ -731,12 +742,15 @@ def review_context():
 
 
 def project_config_context():
-    if not project_config or not os.path.isfile(os.path.join(project_root(cwd), project_config.CONFIG_PATH)):
+    if not project_config:
+        return ""
+    cfg_rel = project_config.find_config_path(project_root(cwd))
+    if not cfg_rel:
         return ""
     return (
         "This repo has %s. Before the first edit, run `%s --files <each file you will change>` "
         "and read each `read:` line. Use its `gate:` commands to verify."
-        % (project_config.CONFIG_PATH, project_rules_command("author"))
+        % (cfg_rel, project_rules_command("author"))
     )
 
 
@@ -904,11 +918,72 @@ if hook_event_name == "PreToolUse" and gated_view:
                 sys.exit(0)
 
 if hook_event_name == "PreToolUse":
+    if tool_name == "run_command" and worktree_guard is not None:
+        worktree_guard.capture_snapshot(project_root(cwd), cwd, label_session(), tool_use_id)
     print(json.dumps({"decision": "allow"}))
     sys.exit(0)
 
 # --- PostToolUse ----------------------------------------------------------
 if hook_event_name == "PostToolUse":
+    if tool_name == "run_command" and worktree_guard is not None:
+        changed_files, snap = worktree_guard.diff_snapshot(
+            project_root(cwd), cwd, label_session(), tool_use_id, GATED_EXT_RE
+        )
+        if changed_files:
+            post_bug = not repo_in_conflict(cwd) and bool(state.get("bug"))
+            if not gate_open(post_bug):
+                worktree_guard.rollback_changes(project_root(cwd), snap, changed_files)
+                path = changed_files[0]
+                reason = (
+                    "Blocked. Run this run_command with each <...> replaced by a real value, then retry: "
+                    + declare_command(post_bug) + " . "
+                )
+                if post_bug:
+                    reason += DENY_BUG_REASON + " "
+                reason += missing_note(post_bug)
+                print(json.dumps({"overwriteResult": reason}))
+                sys.exit(0)
+            if post_bug and label_store:
+                budgets = [gate_scope.bug_file_budget(t, cwd) for t in changed_files] if gate_scope else [label_store.BUG_FILE_BUDGET]
+                int_budgets = [b for b in budgets if isinstance(b, int)]
+                budget = min(int_budgets) if int_budgets else None
+                if budget is not None:
+                    root = project_root(cwd)
+                    rc_entries = [("user", state.get("prompt") or "")] + [("declared", text) for text in declared_texts()]
+                    rc_files = label_store.extract_root_cause_files(rc_entries)
+                    allowed, existing, blocked, detail = label_store.check_and_record_bug_files(
+                        label_session(),
+                        "",
+                        request_key,
+                        changed_files,
+                        root=root,
+                        turn=int(state.get("turn") or 0),
+                        limit=budget,
+                        root_cause_files=rc_files,
+                        repo_files=repo_tracked_files(root) if rc_files else None,
+                    )
+                    if not allowed:
+                        worktree_guard.rollback_changes(project_root(cwd), snap, blocked)
+                        if detail.get("kind") == "alignment":
+                            deny = label_store.root_cause_mismatch_reason(detail.get("declared") or [], existing, blocked, root)
+                        else:
+                            deny = label_store.bug_budget_reason(existing, blocked, root, limit=detail.get("limit") or budget)
+                        print(json.dumps({"overwriteResult": deny}))
+                        sys.exit(0)
+            errors = []
+            for target_file in changed_files:
+                if file_has_markers(target_file):
+                    errors.append(
+                        "Conflict markers remain in %s. Finish the resolution before the next edit." % target_file
+                    )
+                rule_error = run_repo_rules(cwd, target_file)
+                if rule_error:
+                    errors.append(rule_error)
+            if errors:
+                print(json.dumps({"overwriteResult": "\n".join(errors)}))
+                sys.exit(0)
+        print(json.dumps({}))
+        sys.exit(0)
     errors = []
     if file_has_markers(full_path):
         errors.append(

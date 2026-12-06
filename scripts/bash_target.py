@@ -228,7 +228,7 @@ def tee_targets(text, masked):
     targets = []
     for match in re.finditer(r"\btee\b", masked):
         tail = text[match.end():]
-        segment = re.split(r"[;&|]", tail, 1)[0]
+        segment = re.split(r"[;&|]", tail, maxsplit=1)[0]
         try:
             parts = shlex.split(segment)
         except ValueError:

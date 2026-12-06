@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import yaml_subset
 
 CONFIG_PATH = ".fe-kit/config.yaml"
+CONFIG_CANDIDATES = (".fe-kit/config.yaml", ".fe-kit/config.yml", ".fe-kit/config.json")
 DEFAULT_SPEC_DIRS = ["docs", "specs", ".scratch"]
 DEFAULT_BUG_FILE_BUDGET = 2
 LIST_KEYS = ("presets", "always_read", "spec_dirs", "gate", "exclude", "scope")
@@ -83,33 +84,48 @@ def _as_list(value, where):
     raise ConfigError("`%s` must be a list of strings" % where)
 
 
+def find_config_path(root):
+    """Return the first config candidate present under `root`, or None."""
+    for rel in CONFIG_CANDIDATES:
+        if os.path.isfile(os.path.join(root, rel)):
+            return rel
+    return None
+
+
 def load_config(root):
     """Return (config, warnings). Config is None when the repo has no config file."""
-    path = os.path.join(root, CONFIG_PATH)
-    if not os.path.isfile(path):
+    rel = find_config_path(root)
+    if not rel:
         return None, []
+    path = os.path.join(root, rel)
     try:
         with open(path, encoding="utf-8") as handle:
             text = handle.read()
     except (OSError, UnicodeDecodeError) as exc:
-        raise ConfigError("%s cannot be read: %s" % (CONFIG_PATH, exc))
-    return parse_config(text)
+        raise ConfigError("%s cannot be read: %s" % (rel, exc))
+    return parse_config(text, rel)
 
 
-def parse_config(text):
+def parse_config(text, config_path=CONFIG_PATH):
     """Return (config, warnings) for the text of a config file."""
-    try:
-        data = yaml_subset.load(text)
-    except yaml_subset.YamlError as exc:
-        raise ConfigError("%s %s" % (CONFIG_PATH, exc))
+    if config_path.endswith(".json"):
+        try:
+            data = json.loads(text) if text.strip() else {}
+        except ValueError as exc:
+            raise ConfigError("%s invalid JSON: %s" % (config_path, exc))
+    else:
+        try:
+            data = yaml_subset.load(text)
+        except yaml_subset.YamlError as exc:
+            raise ConfigError("%s %s" % (config_path, exc))
     if data is None:
         data = {}
     if not isinstance(data, dict):
-        raise ConfigError("%s must be a mapping of keys" % CONFIG_PATH)
-    warnings = ["unknown key `%s` in %s" % (key, CONFIG_PATH) for key in data if key not in KNOWN_KEYS]
+        raise ConfigError("%s must be a mapping of keys" % config_path)
+    warnings = ["unknown key `%s` in %s" % (key, config_path) for key in data if key not in KNOWN_KEYS]
     version = data.get("version", 1)
     if version != 1:
-        raise ConfigError("%s: version %r is not supported, use 1" % (CONFIG_PATH, version))
+        raise ConfigError("%s: version %r is not supported, use 1" % (config_path, version))
     config = {key: _as_list(data.get(key), key) for key in LIST_KEYS}
     if "spec_dirs" not in data:
         config["spec_dirs"] = list(DEFAULT_SPEC_DIRS)
@@ -189,6 +205,96 @@ def changed_files(root, diff=None, staged=False):
     return sorted(set(files))
 
 
+def renamed_files(root, diff=None, staged=False):
+    """Return {old_path: new_path} for renames in the selected git range, or {} on failure."""
+    cmd = ["git", "-C", root, "-c", "core.quotepath=off", "diff", "--find-renames", "--diff-filter=R", "--name-status", "-z", "--relative"]
+    if diff:
+        cmd.append(diff)
+    elif staged:
+        cmd.append("--cached")
+    else:
+        cmd.append("HEAD")
+    try:
+        result = subprocess.run(cmd, capture_output=True, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if result.returncode != 0:
+        return {}
+    tokens = result.stdout.decode("utf-8", errors="replace").split("\0")
+    renames = {}
+    index = 0
+    while index < len(tokens):
+        status = tokens[index]
+        index += 1
+        if not status.startswith("R") or index + 1 >= len(tokens):
+            continue
+        old_path = tokens[index].replace("\\", "/")
+        new_path = tokens[index + 1].replace("\\", "/")
+        index += 2
+        if old_path and new_path:
+            renames[old_path] = new_path
+    return renames
+
+
+def _repo_candidate_names(root):
+    names = []
+    def add(name):
+        name = (name or "").strip().rstrip("/")
+        if name and name not in names:
+            names.append(name)
+
+    try:
+        origin = subprocess.run(
+            ["git", "-C", root, "config", "--get", "remote.origin.url"],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+        if origin.returncode == 0 and origin.stdout.strip():
+            url = origin.stdout.strip().rstrip("/")
+            if url.endswith(".git"):
+                url = url[:-4]
+            tail = url.rsplit("/", 1)[-1].rsplit(":", 1)[-1]
+            add(tail)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    try:
+        common = subprocess.run(
+            ["git", "-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+        if common.returncode == 0 and common.stdout.strip():
+            gdir = os.path.normpath(common.stdout.strip())
+            if os.path.basename(gdir) == ".git":
+                add(os.path.basename(os.path.dirname(gdir)))
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    add(os.path.basename(os.path.abspath(root).rstrip("/\\")))
+    return names
+
+
+def local_override_files(root):
+    """Out-of-repo override markdown files under ~/.claude/fe-kit-overrides/ (or FE_KIT_OVERRIDES_DIR)."""
+    env_dir = os.environ.get("FE_KIT_OVERRIDES_DIR")
+    if env_dir == "":
+        return []
+    base = env_dir if env_dir is not None else os.path.expanduser("~/.claude/fe-kit-overrides")
+    if not base or not os.path.isdir(base):
+        return []
+    found = []
+    for name in _repo_candidate_names(root):
+        md_file = os.path.join(base, name + ".md")
+        if os.path.isfile(md_file):
+            found.append((md_file.replace("\\", "/"), "local override"))
+        sub_dir = os.path.join(base, name)
+        if os.path.isdir(sub_dir):
+            for entry in sorted(os.listdir(sub_dir)):
+                full = os.path.join(sub_dir, entry)
+                if entry.endswith(".md") and os.path.isfile(full):
+                    found.append((full.replace("\\", "/"), "local override"))
+    return found
+
+
 def add_source_arguments(parser):
     """--files, --diff, and --staged, shared by the fe-kit review scripts."""
     parser.add_argument("--files", nargs="+", help="these files; with --diff or --staged, a part of that diff")
@@ -245,8 +351,9 @@ def resolve(root, files, mode="all"):
         raise ConfigError("mode must be one of %s" % ", ".join(MODES))
     root = os.path.abspath(root)
     config, warnings = load_config(root)
+    cfg_rel = find_config_path(root)
     files = [normalize(root, path) for path in files]
-    result = {"config": CONFIG_PATH if config else None, "mode": mode, "files": [], "skipped": [],
+    result = {"config": cfg_rel if config else None, "mode": mode, "files": [], "skipped": [],
               "read": [], "spec_dirs": list(DEFAULT_SPEC_DIRS), "gate": [], "legacy": {}, "warnings": warnings}
     reads = []
     for path in files:
@@ -278,6 +385,7 @@ def resolve(root, files, mode="all"):
         result["legacy"] = config["legacy"]
     if mode in ("review", "all") and os.path.isfile(os.path.join(root, "REVIEW_CHECKLIST.md")):
         reads.append(("REVIEW_CHECKLIST.md", "repo checklist"))
+    reads.extend(local_override_files(root))
     seen = set()
     for path, why in reads:
         if path in seen:

@@ -155,10 +155,16 @@ function filePaths(input: unknown): string[] {
   return out;
 }
 
-function postPayload(filePath: string, cwd: string, transcriptPath: string): GatePayload {
+function postPayload(
+  claudeName: string,
+  toolInput: Record<string, unknown>,
+  cwd: string,
+  transcriptPath: string,
+): GatePayload {
   return {
     hook_event_name: "PostToolUse",
-    tool_input: { file_path: filePath },
+    tool_name: claudeName,
+    tool_input: toolInput,
     cwd,
     transcript_path: transcriptPath,
   };
@@ -222,7 +228,7 @@ function toPayload(event: GateEvent, ctx: GateCtx, transcriptPath: string): Gate
   if (event.toolName === "edit" || event.toolName === "ast_edit") {
     const filePath = paths[0];
     if (filePath === undefined) return [];
-    if (!pre) return paths.map((each) => postPayload(each, cwd, transcriptPath));
+    if (!pre) return paths.map((each) => postPayload("Edit", { file_path: each }, cwd, transcriptPath));
     if (paths.length > 1) {
       return paths.map((each) => prePayload("MultiEdit", { file_path: each }, cwd, transcriptPath));
     }
@@ -244,13 +250,14 @@ function toPayload(event: GateEvent, ctx: GateCtx, transcriptPath: string): Gate
     return [prePayload("MultiEdit", { file_path: filePath }, cwd, transcriptPath)];
   }
 
-  // A bash command can write a frontend file too. The gate finds the target in the command and exits at once
-  // when there is none. Only the call is gated; PostToolUse in hooks.json does not cover Bash either.
+  // A bash command can write a frontend file too. PreToolUse captures a worktree snapshot and gates
+  // known targets; PostToolUse verifies actual modified product files and rolls back unauthorized writes.
   if (event.toolName === "bash") {
     const input: unknown = event.input;
     const command = typeof input === "object" && input !== null && "command" in input
       && typeof input.command === "string" ? input.command : "";
-    return pre && command ? [prePayload("Bash", { command }, cwd, transcriptPath)] : [];
+    if (!command) return [];
+    return [pre ? prePayload("Bash", { command }, cwd, transcriptPath) : postPayload("Bash", { command }, cwd, transcriptPath)];
   }
 
   if (event.toolName === "write") {
@@ -259,7 +266,7 @@ function toPayload(event: GateEvent, ctx: GateCtx, transcriptPath: string): Gate
       && typeof input.content === "string" ? input.content : undefined;
     return paths.map((filePath): GatePayload => (pre
       ? prePayload("Write", content === undefined ? { file_path: filePath } : { file_path: filePath, content }, cwd, transcriptPath)
-      : postPayload(filePath, cwd, transcriptPath)));
+      : postPayload("Write", { file_path: filePath }, cwd, transcriptPath)));
   }
 
   return [];
@@ -467,9 +474,10 @@ async function handleToolResult(event: GateEvent, ctx: GateCtx): Promise<ResultM
   try {
     return await withTranscript(ctx, async (transcriptPath) => {
       const payloads = toPayload(event, ctx, transcriptPath);
+      const sessionId = sessionIdOf(ctx);
       let note: string | undefined;
       for (const payload of payloads) {
-        const outcome = await runGate(payload);
+        const outcome = await runGate(sessionId ? { ...payload, session_id: sessionId } : payload);
         if (outcome.kind === "post-error") {
           showGateStatus(ctx, "blocked");
           return resultModification(event, outcome.text, true);
@@ -477,7 +485,9 @@ async function handleToolResult(event: GateEvent, ctx: GateCtx): Promise<ResultM
         if (outcome.kind === "post-note" && note === undefined) note = outcome.text;
       }
       if (payloads.length === 0) return undefined;
-      showGateStatus(ctx, note === undefined ? "ok" : "note");
+      if (event.toolName !== "bash" || note !== undefined) {
+        showGateStatus(ctx, note === undefined ? "ok" : "note");
+      }
       return note === undefined ? undefined : resultModification(event, note, false);
     });
   } catch {
@@ -492,12 +502,14 @@ async function handleBeforeAgentStart(event: GateEvent, ctx: GateCtx): Promise<v
   try {
     await withTranscript(ctx, async (transcriptPath) => {
       const cwd = typeof ctx.cwd === "string" ? ctx.cwd : "";
+      const sessionId = sessionIdOf(ctx);
       const payload: GatePayload = {
         hook_event_name: "UserPromptSubmit",
         prompt,
         tool_input: {},
         cwd,
         transcript_path: transcriptPath,
+        ...(sessionId ? { session_id: sessionId } : {}),
       };
       // The rules are always-on here, so the reply is only a signal: this prompt
       // matched an intent the gate knows.

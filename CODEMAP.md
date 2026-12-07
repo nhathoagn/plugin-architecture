@@ -5,7 +5,7 @@ File map của plugin fe-kit. Mỗi node một trách nhiệm. Đọc từ trên
 ```text
 plugin-architecture
 ├── .claude-plugin/
-│   ├── plugin.json          manifest: tên fe-kit, version 1.48.0
+│   ├── plugin.json          manifest: tên fe-kit, version 1.49.0
 │   └── marketplace.json     khai báo marketplace để /plugin install fe-kit@fe-kit
 ├── .devin-plugin/
 │   ├── plugin.json          manifest Devin (Devin ưu tiên .devin-plugin/ trước .claude-plugin/)
@@ -82,6 +82,9 @@ plugin-architecture
 │   │   └── SKILL.md         so sánh ảnh mockup với code, không sửa code
 │   ├── bug-report/
 │   │   └── SKILL.md         viết ticket bug Redmine: Subject, Description 5 mục, Cause/Corrective, Verify
+│   ├── feature-spec/
+│   │   ├── SKILL.md         tự động sinh tài liệu [FEAT] 8 mục sau khi hoàn thành feature
+│   │   └── templates/feature-spec.md  khung mẫu [FEAT] tiếng Việt
 │   └── refactor-depth-options/
 │       └── SKILL.md         request "improve" không nói độ sâu → liệt kê ladder giữ shape / đổi pattern / restructure + trade-off trước khi sửa
 ├── README.md                cho người dùng: tính năng, review, cài, yêu cầu, cấu trúc

@@ -1,6 +1,6 @@
 # fe-kit
 
-![version](https://img.shields.io/badge/version-1.48.0-blue)
+![version](https://img.shields.io/badge/version-1.49.0-blue)
 ![hosts](https://img.shields.io/badge/hosts-Claude%20Code%20%7C%20Devin%20%7C%20omp-6e56cf)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
@@ -159,6 +159,17 @@ Kèm mẫu Cause Analytics / Corrective Action cho dev và mẫu case Verify cho
 Luật cứng: mục hệ cũ lấy từ spec hoặc source hệ cũ, kèm `file:dòng`; thiếu cả hai thì dừng, hỏi.
 Skill không tự tạo ticket trên Redmine.
 
+## Tài liệu feature sau khi code
+
+Skill `feature-spec`. Tự động sinh hoặc cập nhật tài liệu `[FEAT]` 8 mục (`TL;DR`,
+`Bối cảnh & Mục tiêu`, `Phạm vi`, `User Story & Flow`, `Specs Chi Tiết`, `Cách Triển Khai`,
+`Trường hợp đặc biệt & Rủi ro`, `Checklist Done`, `Câu hỏi mở`) từ code và kết quả verify thật
+ngay sau khi hoàn thành một feature, màn hình, hoặc năng lực mới cho người dùng.
+
+Đầu ra mặc định: `<spec_dirs[0]>/features/<slug>.md` (theo `.fe-kit/config.yaml`, mặc định
+`docs/features/<slug>.md`). Không chặn `git commit`; repo muốn tắt tự động điền
+`feature_spec: "off"` trong `.fe-kit/config.yaml`.
+
 ---
 
 ## Sáu rule luôn bật
@@ -222,6 +233,7 @@ rules:                             # mọi glob khớp đều cộng file
   - glob: "web/src/{pages,routes}/**"
     read: [web/rules/forms.md, web/rules/layout.md]
 spec_dirs: [works/design]          # mặc định: docs specs .scratch
+feature_spec: "auto"               # hoặc "off" để tắt tự gen doc [FEAT] sau khi làm xong feature
 gate: ["npm --prefix web run typecheck"]
 exclude: ["web/src/routeTree.gen.ts", "**/package-lock.json"]   # không review, không gate
 scope: ["web/src/**", "api/app/**"]   # gate chỉ chặn file khớp; bỏ trống = mọi file code
@@ -342,6 +354,7 @@ skills/ui-image-check/   so ảnh với code
 skills/ut-report/        báo cáo UT + build_report.py
 skills/refactor-depth-options/  liệt kê độ sâu refactor trước khi sửa
 skills/bug-report/       viết ticket bug Redmine
+skills/feature-spec/     sinh tài liệu [FEAT] 8 mục sau khi làm xong feature
 agents/reviewer.md       reviewer đọc diff
 package.json             metadata + omp.extensions
 README.md                trang này
@@ -357,6 +370,7 @@ CODEMAP.md               bản đồ code: module nào gọi module nào
 | [`skills/fe-kit/references/`](skills/fe-kit/references/) | Ownership, reuse, performance, audit, checklist F1–F26 |
 | [`skills/refactor-depth-options/SKILL.md`](skills/refactor-depth-options/SKILL.md) | Ladder độ sâu refactor + khi nào phải hỏi |
 | [`skills/bug-report/SKILL.md`](skills/bug-report/SKILL.md) | Mẫu Subject, Description, Verify của ticket bug |
+| [`skills/feature-spec/SKILL.md`](skills/feature-spec/SKILL.md) | Mẫu tài liệu `[FEAT]` 8 mục tự gen sau khi hoàn thành feature |
 | [`skills/convergence-gate/SKILL.md`](skills/convergence-gate/SKILL.md) | Cổng đóng vòng cuối: post-merge check, CSS/variant sweep, real-data gate, 6 tiêu chí |
 | [`rules/`](rules/) | 6 rule luôn bật, kèm ví dụ |
 | [`CODEMAP.md`](CODEMAP.md) | Bản đồ kiến trúc plugin, ai gọi ai |

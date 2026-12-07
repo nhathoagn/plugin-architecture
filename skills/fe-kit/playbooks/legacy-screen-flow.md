@@ -43,6 +43,6 @@ Run runtime verification before handing off to diff review so static review is n
 ## Stage 5 — Focused Lens Review & Delivery
 
 1. Run `playbooks/review-diff.md` (or `playbooks/review-invariants.md` when modifying a tested module) per slice (≤ 15 files), passing `gate:` results and Stage 4 runtime parity results under `Cổng`.
-2. Fix every `nên sửa trước` and `nên sửa trong lượt này` finding in one pass, re-verify at `HEAD`, update handoff/BD docs, and commit per slice.
+2. Fix every `nên sửa trước` and `nên sửa trong lượt này` finding in one pass, re-verify at `HEAD`, update handoff/BD docs (and generate or update the `[FEAT]` spec via `../../feature-spec/SKILL.md` when completing a screen/feature delivery, unless project rules define their own BD doc format or `.fe-kit/config.yaml` sets `feature_spec: "off"`), and commit per slice.
 
 Edit gate: declare `Runtime owner:`, `Decision:`, and `Interface depth:` before the first edit of a source file the gate covers, as `rules/fe-implementation.md` says — and read `presets/legacy-rewrite/design.md` when `.fe-kit/config.yaml` enables `legacy-rewrite`.

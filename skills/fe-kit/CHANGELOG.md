@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.49.0
+
+- **New `skills/feature-spec` (`SKILL.md` + `templates/feature-spec.md`):** Auto-generate or update an 8-section Vietnamese `[FEAT]` feature specification (`TL;DR`, context/goals, scope, user story & flow, detailed UI/logic/data/auth specs, implementation architecture, edge cases & risks, done checklist, open questions) from real code and verified output after completing a new feature, screen, or user-facing capability. Default output lands in `<spec_dirs[0]>/features/<slug>.md` (`docs/features/<slug>.md` when `spec_dirs` is unconfigured).
+- **Post-feature auto-generation wiring (`rules/fe-implementation.md`, `skills/fe-kit/SKILL.md`, `playbooks/new-ui.md`, `playbooks/legacy-screen-flow.md`):** Trigger `skills/feature-spec/SKILL.md` after finishing and verifying new features/screens without blocking `git commit` in the handoff gate, skipping bug fixes, wording-only edits, and pure refactors unless requested.
+- **Opt-out & config support (`scripts/project_config.py`, `scripts/test_fe_gate.py`):** Add `feature_spec: "auto" | "off"` (`false` maps to `"off"`) in `.fe-kit/config.{yaml,yml,json}` with unit tests in `ProjectConfigFeatureSpec`.
+- Version `1.49.0` synced across `package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.devin-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `README.md`, and `CODEMAP.md`.
+
 ## 1.48.0
 
 - **Outcome-based worktree snapshot guard (`scripts/worktree_guard.py`, `fe-gate.py`, `devin_gate.py`, `agy_gate.py`, `extensions/fe-gate.ts`):** Capture `git status --porcelain` + index/HEAD object IDs + pre-dirty file hashes/backups at `PreToolUse` and diff real filesystem changes at `PostToolUse` (including dynamic scripts evading static command parsing). Unauthorized or over-budget product-file writes are rolled back automatically and rejected (`exit 2` / `overwriteResult`), without weakening `bash_target.py` regexes.

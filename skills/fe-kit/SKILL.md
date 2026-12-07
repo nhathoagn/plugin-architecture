@@ -120,6 +120,7 @@ Before finishing:
 - Do not finish while a code-quality row is blank, when the playbook asks for that table.
 - Do not finish while an audit row is blank, when the playbook asks for the audit.
 - Do not finish while an interface-depth row is blank, when the playbook asks for that table.
+- For a completed new feature, screen, or user-facing capability (unless `.fe-kit/config.yaml` sets `feature_spec: "off"` or project rules override it), generate or update the `[FEAT]` document via `skills/feature-spec/SKILL.md`.
 
 ## Output Template
 

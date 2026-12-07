@@ -1449,5 +1449,32 @@ class SessionStateStoreNoTranscript(GateCase):
         self.assertNotEqual(decision_of(allowed), "deny")
 
 
+class ProjectConfigFeatureSpec(GateCase):
+    def test_feature_spec_parse_and_resolve(self):
+        import project_config
+
+        cfg_default, warnings_default = project_config.parse_config("")
+        self.assertEqual(cfg_default["feature_spec"], "auto")
+        self.assertEqual(warnings_default, [])
+
+        cfg_off, warnings_off = project_config.parse_config('feature_spec: "off"\n')
+        self.assertEqual(cfg_off["feature_spec"], "off")
+        self.assertEqual(warnings_off, [])
+
+        cfg_bool_false, _ = project_config.parse_config("feature_spec: false\n")
+        self.assertEqual(cfg_bool_false["feature_spec"], "off")
+
+        with self.assertRaises(project_config.ConfigError):
+            project_config.parse_config('feature_spec: "invalid"\n')
+
+        res_default = project_config.resolve(self.root, ["src/app.tsx"], mode="author")
+        self.assertEqual(res_default["feature_spec"], "auto")
+
+        write_file(self.root, ".fe-kit/config.yaml", 'feature_spec: "off"\n')
+        res_off = project_config.resolve(self.root, ["src/app.tsx"], mode="author")
+        self.assertEqual(res_off["feature_spec"], "off")
+        self.assertIn("feature_spec: off", project_config.format_text(res_off))
+
+
 if __name__ == "__main__":
     unittest.main()

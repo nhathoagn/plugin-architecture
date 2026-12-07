@@ -23,8 +23,9 @@ CONFIG_CANDIDATES = (".fe-kit/config.yaml", ".fe-kit/config.yml", ".fe-kit/confi
 DEFAULT_SPEC_DIRS = ["docs", "specs", ".scratch"]
 DEFAULT_BUG_FILE_BUDGET = 2
 LIST_KEYS = ("presets", "always_read", "spec_dirs", "gate", "exclude", "scope")
-KNOWN_KEYS = {"version", "rules", "legacy", "handoff", "bug_file_budget"} | set(LIST_KEYS)
+KNOWN_KEYS = {"version", "rules", "legacy", "handoff", "bug_file_budget", "feature_spec"} | set(LIST_KEYS)
 HANDOFF_MODES = ("required", "off")
+FEATURE_SPEC_MODES = ("auto", "off")
 PRESET_FILES = {"review": ["review.md"], "author": ["design.md"], "all": ["design.md", "review.md"]}
 RULE_NAMES = ("AGENTS.md", "CLAUDE.md")
 MODES = ("review", "author", "all")
@@ -152,6 +153,14 @@ def parse_config(text, config_path=CONFIG_PATH):
     if handoff not in HANDOFF_MODES:
         raise ConfigError("`handoff` must be `required` or `off`")
     config["handoff"] = handoff
+    feature_spec = data.get("feature_spec", "auto")
+    if feature_spec is True:
+        feature_spec = "auto"
+    elif feature_spec is False:
+        feature_spec = "off"
+    if feature_spec not in FEATURE_SPEC_MODES:
+        raise ConfigError("`feature_spec` must be `auto` or `off`")
+    config["feature_spec"] = feature_spec
     raw_budget = data.get("bug_file_budget", DEFAULT_BUG_FILE_BUDGET)
     if raw_budget is False or raw_budget == "off":
         config["bug_file_budget"] = None
@@ -354,7 +363,8 @@ def resolve(root, files, mode="all"):
     cfg_rel = find_config_path(root)
     files = [normalize(root, path) for path in files]
     result = {"config": cfg_rel if config else None, "mode": mode, "files": [], "skipped": [],
-              "read": [], "spec_dirs": list(DEFAULT_SPEC_DIRS), "gate": [], "legacy": {}, "warnings": warnings}
+              "read": [], "spec_dirs": list(DEFAULT_SPEC_DIRS), "feature_spec": "auto",
+              "gate": [], "legacy": {}, "warnings": warnings}
     reads = []
     for path in files:
         hit = exclude_hit(config, path)
@@ -381,6 +391,7 @@ def resolve(root, files, mode="all"):
                     shown = full.replace("\\", "/") if builtin else normalize(root, full)
                     reads.append((shown, "preset %s" % name))
         result["spec_dirs"] = config["spec_dirs"]
+        result["feature_spec"] = config["feature_spec"]
         result["gate"] = config["gate"]
         result["legacy"] = config["legacy"]
     if mode in ("review", "all") and os.path.isfile(os.path.join(root, "REVIEW_CHECKLIST.md")):
@@ -410,6 +421,8 @@ def format_text(result):
     lines.append("spec_dirs: %s" % " ".join(result["spec_dirs"]))
     lines += ["gate: %s" % command for command in result["gate"]] or ["gate: none"]
     lines += ["legacy.%s: %s" % (key, value) for key, value in sorted(result["legacy"].items())]
+    if result.get("feature_spec") == "off":
+        lines.append("feature_spec: off")
     lines += ["warn: %s" % warning for warning in result["warnings"]]
     return "\n".join(lines)
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.50.0
+
+- **New `skills/legacy-parity-check/SKILL.md`:** Screen-agnostic legacy ↔ new parity check driven by `{SID}` (`{SID}`, `{GROUP}`, `{sid}`, `{group}`), covering 4 comparison areas (BE validation, BE business logic, FE screen state, FE validation & business logic), full-file reading with CP932/Shift_JIS handling, `§A7` file-completeness grep gate, and mandatory read-coverage table.
+- **Cross-reference sync (`skills/ut-report/SKILL.md`):** Update `legacy-parity-validation` → `legacy-parity-check`.
+- Version `1.50.0` synced across `package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.devin-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `README.md`, and `CODEMAP.md`.
+
 ## 1.49.0
 
 - **New `skills/feature-spec` (`SKILL.md` + `templates/feature-spec.md`):** Auto-generate or update an 8-section Vietnamese `[FEAT]` feature specification (`TL;DR`, context/goals, scope, user story & flow, detailed UI/logic/data/auth specs, implementation architecture, edge cases & risks, done checklist, open questions) from real code and verified output after completing a new feature, screen, or user-facing capability. Default output lands in `<spec_dirs[0]>/features/<slug>.md` (`docs/features/<slug>.md` when `spec_dirs` is unconfigured).

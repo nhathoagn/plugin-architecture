@@ -1,6 +1,6 @@
 # fe-kit
 
-![version](https://img.shields.io/badge/version-1.49.0-blue)
+![version](https://img.shields.io/badge/version-1.50.0-blue)
 ![hosts](https://img.shields.io/badge/hosts-Claude%20Code%20%7C%20Devin%20%7C%20omp-6e56cf)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
@@ -118,6 +118,16 @@ tuỳ chọn mã màn. Nhiều hơn một màn khớp tiêu đề → hỏi, kh�
 Ra báo cáo chênh lệch: từng item trong ảnh, có hay thiếu trong code, chữ / thứ tự / trạng thái /
 kích thước có khớp không, kèm `file:line`. Rồi đối chiếu runtime bằng ảnh chụp màn đang chạy.
 Skill này **không sửa code**.
+
+## Soát khác biệt hệ cũ ↔ hệ mới
+
+Skill `legacy-parity-check`. Đầu vào: một hoặc nhiều mã màn `{SID}` (vd `DA2010`, hoặc cụm
+`DA2010, DA2020, DA2030`). Tự kiểm kê toàn bộ file hệ cũ (`§A` + cổng chống sót file `§A7`)
+và hệ mới (`§B`), đọc trọn từng file từ đầu đến cuối thay vì đọc lướt.
+
+Ra báo cáo đối chiếu theo 4 mảng (validate BE, nghiệp vụ BE, trạng thái màn hình FE, validate
+& nghiệp vụ FE) với 4 kết luận `Khớp` / `Khác — NG` / `Khác — CR ({mã CR})` / `Chưa xác minh`,
+kèm bảng **Độ phủ đọc** ở cuối. Skill này **chỉ đọc, không sửa code**.
 
 ## Báo cáo UT
 
@@ -350,6 +360,7 @@ extensions/fe-gate.ts    adapter omp
 fixtures/                input cố tình lỗi để kiểm review tool (review-seed.ts + fixed/)
 skills/fe-kit/           SKILL.md, 10 playbook, references, evals
 skills/convergence-gate/ cổng đóng vòng cuối: post-merge check, CSS/variant sweep, real-data gate, 6-criteria matrix
+skills/legacy-parity-check/  soát khác biệt hệ cũ ↔ hệ mới theo {SID}
 skills/ui-image-check/   so ảnh với code
 skills/ut-report/        báo cáo UT + build_report.py
 skills/refactor-depth-options/  liệt kê độ sâu refactor trước khi sửa
@@ -368,6 +379,7 @@ CODEMAP.md               bản đồ code: module nào gọi module nào
 | [`skills/fe-kit/SKILL.md`](skills/fe-kit/SKILL.md) | Workflow, 8 field, hard rule |
 | [`skills/fe-kit/playbooks/`](skills/fe-kit/playbooks/) | Từng loại việc một file |
 | [`skills/fe-kit/references/`](skills/fe-kit/references/) | Ownership, reuse, performance, audit, checklist F1–F26 |
+| [`skills/legacy-parity-check/SKILL.md`](skills/legacy-parity-check/SKILL.md) | Quy trình soát khác biệt hệ cũ ↔ hệ mới theo mã màn `{SID}` |
 | [`skills/refactor-depth-options/SKILL.md`](skills/refactor-depth-options/SKILL.md) | Ladder độ sâu refactor + khi nào phải hỏi |
 | [`skills/bug-report/SKILL.md`](skills/bug-report/SKILL.md) | Mẫu Subject, Description, Verify của ticket bug |
 | [`skills/feature-spec/SKILL.md`](skills/feature-spec/SKILL.md) | Mẫu tài liệu `[FEAT]` 8 mục tự gen sau khi hoàn thành feature |

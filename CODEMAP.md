@@ -5,7 +5,7 @@ File map của plugin fe-kit. Mỗi node một trách nhiệm. Đọc từ trên
 ```text
 plugin-architecture
 ├── .claude-plugin/
-│   ├── plugin.json          manifest: tên fe-kit, version 1.49.0
+│   ├── plugin.json          manifest: tên fe-kit, version 1.50.0
 │   └── marketplace.json     khai báo marketplace để /plugin install fe-kit@fe-kit
 ├── .devin-plugin/
 │   ├── plugin.json          manifest Devin (Devin ưu tiên .devin-plugin/ trước .claude-plugin/)
@@ -78,6 +78,8 @@ plugin-architecture
 │   ├── ut-report/
 │   │   ├── SKILL.md         xuất báo cáo UT 1 màn hình ra .xlsx
 │   │   └── scripts/build_report.py  YAML case → xlsx (cần pyyaml, openpyxl)
+│   ├── legacy-parity-check/
+│   │   └── SKILL.md         soát khác biệt hệ cũ ↔ hệ mới theo {SID}, chỉ đọc
 │   ├── ui-image-check/
 │   │   └── SKILL.md         so sánh ảnh mockup với code, không sửa code
 │   ├── bug-report/

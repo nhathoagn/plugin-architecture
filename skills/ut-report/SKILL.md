@@ -27,7 +27,7 @@ Sheet chuẩn để viết theo: file UT mẫu mà dự án chỉ định (hỏi
    - Code hệ cũ (rule, validator, SQL) — nguồn đúng cho cột **Hệ cũ**.
    - Code hệ mới FE/BE — nguồn cho cột **Hệ mới**.
    - CR / Figma / design người dùng đưa (nếu có).
-4. Có kết quả parity sẵn (`legacy-parity-validation`) hoặc so ảnh (`ui-image-check`) → dùng lại,
+4. Có kết quả parity sẵn (`legacy-parity-check`) hoặc so ảnh (`ui-image-check`) → dùng lại,
    không chạy lại.
 
 ## 0.5 Màn không có hệ cũ (tính năng mới)

@@ -773,6 +773,51 @@ class BugFileBudget(GateCase):
             out = gate_output(self._edit_file(target, transcript, prompt_id="feat-1"), self.state_dir)
             self.assertNotEqual(decision_of(out), "deny")
 
+    def test_spec_requirement_phrasing_has_no_bug_cap(self):
+        # A spec describing required behavior ("without crash", "never overwrite") is not a bug
+        # report: the greenfield build must not fall under the 2-file bug budget.
+        transcript = write_transcript(self.tmp.name, [
+            user_entry(
+                "implement ShipTrack from the spec: empty and paginated states render without crash; "
+                "a save conflict must never silently overwrite; lookups discard stale responses",
+                request="feat-1"),
+            assistant_echo(DECL_ECHO, request="feat-1"),
+            tool_result(request="feat-1"),
+        ])
+        for target in (self.tsx, self.f2, self.f3):
+            out = gate_output(self._edit_file(target, transcript, prompt_id="feat-1"), self.state_dir)
+            self.assertNotEqual(decision_of(out), "deny")
+
+    def test_vietnamese_requirement_phrasing_has_no_bug_cap(self):
+        transcript = write_transcript(self.tmp.name, [
+            user_entry(
+                "viết màn shipment theo spec: conflict không được overwrite, lookup không được trả slot cũ",
+                request="feat-1"),
+            assistant_echo(DECL_ECHO, request="feat-1"),
+            tool_result(request="feat-1"),
+        ])
+        for target in (self.tsx, self.f2, self.f3):
+            out = gate_output(self._edit_file(target, transcript, prompt_id="feat-1"), self.state_dir)
+            self.assertNotEqual(decision_of(out), "deny")
+
+    def test_real_crash_report_still_needs_repro_labels(self):
+        transcript = write_transcript(self.tmp.name, [
+            user_entry("the list crashes when empty", request="bug-1"),
+            assistant_echo(DECL_ECHO, request="bug-1"),
+            tool_result(request="bug-1"),
+        ])
+        out = gate_output(self._edit_file(self.tsx, transcript, prompt_id="bug-1"), self.state_dir)
+        self.assertEqual(decision_of(out), "deny")
+
+    def test_real_failure_report_still_needs_repro_labels(self):
+        transcript = write_transcript(self.tmp.name, [
+            user_entry("save fails when the server returns 409", request="bug-1"),
+            assistant_echo(DECL_ECHO, request="bug-1"),
+            tool_result(request="bug-1"),
+        ])
+        out = gate_output(self._edit_file(self.tsx, transcript, prompt_id="bug-1"), self.state_dir)
+        self.assertEqual(decision_of(out), "deny")
+
     def test_unlabelled_denied_edit_does_not_consume_budget(self):
         no_label = write_transcript(self.tmp.name, [user_entry("tổng sai khi có discount", request="bug-1")])
         self.assertEqual(decision_of(gate_output(self._edit_file(self.tsx, no_label), self.state_dir)), "deny")

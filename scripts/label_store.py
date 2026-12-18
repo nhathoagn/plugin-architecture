@@ -327,10 +327,36 @@ ROOT_CAUSE_LOCATOR_RE = re.compile(
 ROOT_CAUSE_FILE_RE = re.compile(r"(?:[\w.-]+/)*[\w.-]+\." + CODE_EXT_PART + r"\b", re.I)
 
 
+# Requirement frames make a symptom word a spec of desired behavior, not a defect report:
+# "without crash", "never fails", "must not hang", "không được mất dữ liệu". Only frames that
+# requirement text actually uses; report phrasings like "won't save" or "it doesn't work" stay
+# symptoms. Precision beats recall here: a false positive makes users disable the whole gate,
+# a false negative only means one fix escapes the budget.
+REQUIREMENT_FRAME_RE = re.compile(
+    r"(?:without|never|must\s+not|mustn't|should\s+not|shouldn't|shall\s+not|no\s+longer|"
+    r"free\s+(?:of|from)|"
+    r"không\s+được(?:\s+phép)?|không\s+bao\s+giờ|tuyệt\s+đối\s+không|tránh|"
+    r"khong\s+duoc(?:\s+phep)?|khong\s+bao\s+gio|tuyet\s+doi\s+khong|tranh)"
+    r"(?:\s+[\w-]+){0,2}\s*$",
+    re.I,
+)
+SAFE_SUFFIX_RE = re.compile(r"[- ]safe\b", re.I)
+
+
+def governed_by_requirement(match, text):
+    if REQUIREMENT_FRAME_RE.search(text[:match.start()]):
+        return True
+    return bool(SAFE_SUFFIX_RE.match(text[match.end():]))
+
+
+def ungoverned_matches(text, pattern):
+    return [match for match in pattern.finditer(text) if not governed_by_requirement(match, text)]
+
+
 def bug_signal(text):
-    if not text or not BUG_RE.search(text):
+    if not text or not ungoverned_matches(text, BUG_RE):
         return False
-    if BUG_STRONG_RE.search(text):
+    if ungoverned_matches(text, BUG_STRONG_RE):
         return True
     if WORDING_RE.search(text) or META_RE.search(text):
         return False

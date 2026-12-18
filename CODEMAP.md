@@ -5,7 +5,7 @@ File map của plugin fe-kit. Mỗi node một trách nhiệm. Đọc từ trên
 ```text
 plugin-architecture
 ├── .claude-plugin/
-│   ├── plugin.json          manifest: tên fe-kit, version 1.50.0
+│   ├── plugin.json          manifest: tên fe-kit, version 1.51.0
 │   └── marketplace.json     khai báo marketplace để /plugin install fe-kit@fe-kit
 ├── .devin-plugin/
 │   ├── plugin.json          manifest Devin (Devin ưu tiên .devin-plugin/ trước .claude-plugin/)

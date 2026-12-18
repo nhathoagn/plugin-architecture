@@ -42,10 +42,11 @@ Bản người đọc là `references/review-output.md`. Không đưa mã checkl
 - [ ] **C3** Test biên 0, 1, max, off-by-one, overflow. FAIL nếu diff có số hoặc thời gian mà sai biên. Không có biên số thì N/A.
 - [ ] **C4** Test nhánh lỗi và happy path. FAIL nếu lỗi bị nuốt hoặc ra kết quả sai im lặng. Không có đường lỗi thì N/A.
 - [ ] **C5** Test await và promise. FAIL nếu fire-and-forget không xử lý. Không có async thì N/A.
-- [ ] **C6** Test race, double-submit, TOCTOU. FAIL nếu có shared state mà không xử lý. Không có shared state thì N/A.
+- [ ] **C6** Test race, double-submit, TOCTOU. FAIL nếu có shared state mà không xử lý. Response của một mutation không được overwrite edit user gõ sau khi mutation bắt đầu — field còn edit được trong lúc write đang chạy, rồi response reset form hay state, là FAIL. Đúng là disable input trong lúc write, hoặc merge response vào state hiện tại. Không có shared state thì N/A.
 - [ ] **C7** Test retry có ghi trùng không. FAIL nếu retry không idempotent. Không có retry, job, webhook thì N/A.
 - [ ] **C8** Test invariant của module. FAIL nếu một caller bị gãy, kể cả caller ngoài diff. Diff đổi chữ ký, giá trị trả về, hoặc hành vi của thứ được export thì tìm mọi nơi gọi trong repo. Không có caller thì N/A.
 - [ ] **C9** Test fix theo giá trị cụ thể thay vì tận gốc. FAIL nếu diff sửa bug bằng nhánh so khớp với giá trị cụ thể của input — một literal, một shape cụ thể — không phải một nhóm của domain (enum, union, type, range), trong khi nguyên nhân gốc còn nguyên: input chưa normalize ở biên, invariant bị phá ở thượng nguồn, hoặc thiếu validation. Dấu hiệu: giá trị thứ hai cùng hình dạng sẽ tái phát và phải vá tiếp. Fix đúng là normalize hoặc validate tại biên nhận input, hoặc sửa nơi phá invariant. Branch trên enum hoặc domain hợp lệ, kể cả so với literal, không tính. Không có fix bug trong diff thì N/A.
+- [ ] **C10** Test state sống sót qua context đổi. FAIL nếu selection, expansion, hoặc edit state vẫn apply sau khi filter, page, sort, hoặc record key đổi — một action (bulk cancel, bulk delete, apply) chạy lên item không còn visible là FAIL. Đúng là derive lại hoặc clear state đó theo context key. Không có state gắn context thì N/A.
 - [ ] **D1** Test file mới có đúng layer không. FAIL nếu đặt sai thư mục theo convention repo. Repo không có convention thì N/A.
 - [ ] **D2** Test có dùng helper sẵn không. FAIL nếu viết song song thứ đã có. Không có helper cho việc đó thì N/A.
 - [ ] **D3** Test abstraction chưa cần. FAIL nếu thêm lớp cho tương lai. Không thêm thì PASS.
@@ -90,6 +91,7 @@ Bản người đọc là `references/review-output.md`. Không đưa mã checkl
 - [ ] **SEC8** Test cookie và chỗ lưu token. FAIL nếu sai httpOnly, secure, hoặc dùng localStorage khi repo cấm. Không có cookie hoặc token storage thì N/A.
 - [ ] **SEC9** Test dependency mới. FAIL nếu package mới không có lý do hoặc quyền quá rộng. Không thêm package thì N/A.
 - [ ] **SEC10** Test CORS, CSRF, SSRF. FAIL nếu diff chạm network mà bỏ qua. Không chạm network thì N/A.
+- [ ] **SEC11** Test output encode theo interpreter đích. FAIL nếu export hoặc serialize data do user nhập ra format có interpreter (CSV/TSV mở bằng spreadsheet, HTML, XML, email) mà không encode theo interpreter đó — ô CSV bắt đầu bằng `=`, `+`, `-`, `@` phải prefix `'` hoặc tương đương, kể cả ô đã quote theo CSV. Validate input ở boundary không thay encode output. Không có export/serialize ra format ngoài thì N/A.
 - [ ] **P1** Test N+1. FAIL nếu query hoặc mạng nằm trong loop. Không có loop gọi mạng thì N/A.
 - [ ] **P2** Test độ phức tạp trên hot path. FAIL nếu O(n²) vô cớ với input lớn. Không có hot path thì N/A.
 - [ ] **P3** Test list lớn. FAIL nếu list không có limit khi cần. Không có list thì N/A.

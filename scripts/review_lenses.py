@@ -45,7 +45,7 @@ LENSES = [
         "name": "correctness",
         "title": "Đúng biên và luồng",
         "pass": [1, 2],
-        "items": ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C9", "F9", "F12", "F13", "F16", "F19", "F25", "F26"],
+        "items": ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C9", "C10", "F9", "F12", "F13", "F16", "F19", "F25", "F26"],
     },
     {
         "name": "contract",
@@ -59,7 +59,7 @@ LENSES = [
         "title": "Bảo mật và input ngoài",
         "pass": 1,
         "items": ["SEC1", "SEC2", "SEC3", "SEC4", "SEC5", "SEC6", "SEC7", "SEC8",
-                  "SEC9", "SEC10"],
+                  "SEC9", "SEC10", "SEC11"],
     },
     {
         "name": "tests",

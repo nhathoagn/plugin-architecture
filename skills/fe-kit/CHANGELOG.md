@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.51.0
+
+- **Sharpened `C6` (`skills/fe-kit/references/REVIEW_CHECKLIST.md`):** Mutation responses must never overwrite edits typed after the write started — fields left editable during an in-flight write that a response then resets are a FAIL; correct fixes are disable-during-write or response-merge. Source: cross-repo experiment where both implementations silently discarded keystrokes typed during a save.
+- **New `C10` stale state across context change (`skills/fe-kit/references/REVIEW_CHECKLIST.md`, lens `correctness`):** Selection/expansion/edit state still applying after filter, page, sort, or record-key change is a FAIL when a bulk action can hit an item the current view hides; correct fix is deriving or clearing that state by the context key.
+- **New `SEC11` output encoding (`skills/fe-kit/references/REVIEW_CHECKLIST.md`, lens `security`):** User-controlled data exported to a format with an interpreter (CSV/TSV opened in spreadsheets, HTML, XML, email) must be encoded for that interpreter — CSV cells leading with `=`, `+`, `-`, `@` need a `'` prefix even when already CSV-quoted; boundary input validation does not replace output encoding.
+- **Lens registration (`scripts/review_lenses.py`):** `C10` joins `correctness` (passes 1+2), `SEC11` joins `security` (pass 1).
+- Version `1.51.0` synced across `package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.devin-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `README.md`, and `CODEMAP.md`.
+
 ## 1.50.0
 
 - **New `skills/legacy-parity-check/SKILL.md`:** Screen-agnostic legacy ↔ new parity check driven by `{SID}` (`{SID}`, `{GROUP}`, `{sid}`, `{group}`), covering 4 comparison areas (BE validation, BE business logic, FE screen state, FE validation & business logic), full-file reading with CP932/Shift_JIS handling, `§A7` file-completeness grep gate, and mandatory read-coverage table.

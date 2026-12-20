@@ -11,8 +11,7 @@ Tài liệu này giúp cả dev lẫn người ngoài team (PM, BA, QA) đọc x
 
 1. Đọc rule của dự án (`AGENTS.md` / `CLAUDE.md` ở gốc repo và `.fe-kit/config.{yaml,yml,json}`). **Rule dự án thắng skill này** nếu dự án có template riêng, thư mục lưu riêng, hoặc quy định bỏ qua bước này.
 2. Nếu `.fe-kit/config.{yaml,yml,json}` đặt `feature_spec: "off"`, bỏ qua bước tự động sinh file trừ khi người dùng yêu cầu trực tiếp trong chat.
-3. **Phạm vi tự động kích hoạt:** Chỉ tự động chạy ngay sau khi hoàn thành code và verify cho một **feature mới, màn hình mới, hoặc năng lực mới cho người dùng** (ví dụ cuối `new-ui` hoặc `legacy-screen-flow`). **Không** tự động chạy cho bug fix, sửa wording/style không đổi hành vi, hay refactor/cleanup thuần túy trừ khi người dùng yêu cầu rõ.
-
+3. **Phạm vi tự động kích hoạt:** Chỉ tự động chạy ngay sau khi hoàn thành code và verify chẩn đoán cho một **feature mới, màn hình mới, hoặc năng lực mới cho người dùng** (ví dụ cuối `new-ui` hoặc `legacy-screen-flow`). File spec được viết **trước** verification cuối cùng chặn commit; khi có `evidence-guard`, phải verify lại sau khi hoàn tất spec. **Không** tự động chạy cho bug fix, sửa wording/style không đổi hành vi, hay refactor/cleanup thuần túy trừ khi người dùng yêu cầu rõ.
 ## 1. Nơi lưu file
 
 1. Nếu người dùng chỉ định đường dẫn hoặc rule dự án quy định nơi lưu riêng → ghi đúng nơi đó.

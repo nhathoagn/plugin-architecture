@@ -426,7 +426,6 @@ async function withTranscript<T>(ctx: GateCtx, run: (transcriptPath: string) => 
 }
 
 function skipEvent(event: GateEvent): boolean {
-  if (event.parentToolCallId) return true;
   return event.toolName !== "edit" && event.toolName !== "write" && event.toolName !== "ast_edit"
     && event.toolName !== "bash";
 }

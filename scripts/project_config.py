@@ -23,8 +23,7 @@ CONFIG_CANDIDATES = (".fe-kit/config.yaml", ".fe-kit/config.yml", ".fe-kit/confi
 DEFAULT_SPEC_DIRS = ["docs", "specs", ".scratch"]
 DEFAULT_BUG_FILE_BUDGET = 2
 LIST_KEYS = ("presets", "always_read", "spec_dirs", "gate", "exclude", "scope")
-KNOWN_KEYS = {"version", "rules", "legacy", "handoff", "bug_file_budget", "feature_spec"} | set(LIST_KEYS)
-HANDOFF_MODES = ("required", "off")
+KNOWN_KEYS = {"version", "rules", "legacy", "bug_file_budget", "feature_spec"} | set(LIST_KEYS)
 FEATURE_SPEC_MODES = ("auto", "off")
 PRESET_FILES = {"review": ["review.md"], "author": ["design.md"], "all": ["design.md", "review.md"]}
 RULE_NAMES = ("AGENTS.md", "CLAUDE.md")
@@ -145,14 +144,6 @@ def parse_config(text, config_path=CONFIG_PATH):
     if not isinstance(legacy, dict) or not all(isinstance(value, str) for value in legacy.values()):
         raise ConfigError("`legacy` must be a mapping of strings")
     config["legacy"] = legacy
-    handoff = data.get("handoff", "required")
-    if handoff is True:
-        handoff = "required"
-    elif handoff is False:
-        handoff = "off"
-    if handoff not in HANDOFF_MODES:
-        raise ConfigError("`handoff` must be `required` or `off`")
-    config["handoff"] = handoff
     feature_spec = data.get("feature_spec", "auto")
     if feature_spec is True:
         feature_spec = "auto"

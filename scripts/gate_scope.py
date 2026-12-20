@@ -136,25 +136,6 @@ def _config(root, folder):
     return config
 
 
-def handoff_disabled(root, allow_uncommitted=False):
-    """Read `handoff: off` from HEAD config (falling back to disk only when `allow_uncommitted`)."""
-    if not root or not os.path.isdir(root):
-        return False
-    repo = repo_root(root) or root
-    try:
-        if "" in _config_dirs(repo):
-            return _config(repo, "").get("handoff") == "off"
-    except project_config.ConfigError:
-        return False
-    if not allow_uncommitted:
-        return False
-    try:
-        config, _ = project_config.load_config(repo)
-    except Exception:
-        return False
-    return bool(config and config.get("handoff") == "off")
-
-
 def _repo_chain(path):
     """Every repo root that holds `path`, innermost first."""
     roots = []

@@ -5,7 +5,7 @@ Antigravity sends camelCase hook payloads on stdin:
 - PreToolUse / PostToolUse: carries `toolCall: {id, name, args}` where `name` is
   `run_command`, `edit_file`, or `write_file`.
 
-Shared helpers (wording, bash_target, label_store, gate_scope, project_config, handoff)
+Shared helpers (wording, bash_target, label_store, gate_scope, project_config)
 are host-free and imported unchanged.
 """
 import hashlib
@@ -38,10 +38,6 @@ try:
 except Exception:
     project_config = None
 try:
-    import handoff
-except Exception:
-    handoff = None
-try:
     import worktree_guard
 except Exception:
     worktree_guard = None
@@ -71,175 +67,6 @@ path = ""
 if tool_name in ("edit_file", "write_file"):
     path = tool_args.get("Path") or tool_args.get("path") or ""
 
-GIT_BIN_RE = re.compile(r"^git(?:\.exe)?$", re.I)
-GIT_GROUP_TOKENS = {"(", ")", "{", "}"}
-GIT_VALUE_GLOBALS = {
-    "--git-dir", "--work-tree", "--exec-path", "--html-path",
-    "--man-path", "--info-path", "--namespace",
-}
-GIT_INNER_SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
-
-
-def segment_dir(tokens, index):
-    words = [token for token in tokens[index:] if token not in GIT_GROUP_TOKENS]
-    if not words or words[0] not in ("cd", "pushd"):
-        return None
-    if len(words) == 1:
-        return os.path.expanduser("~") if words[0] == "cd" else None
-    target = words[1]
-    if target.startswith("~"):
-        target = os.path.expanduser(target)
-    if target == "-" or bash_target.UNKNOWN_PATH_RE.search(target):
-        return None
-    return bash_target.local_path(target)
-
-
-def segment_env(tokens, index):
-    env = {}
-    for token in tokens[:index]:
-        if bash_target.ASSIGN_TOKEN_RE.match(token):
-            env[token.split("=", 1)[0]] = token.split("=", 1)[1]
-    return env
-
-
-def inner_command(tokens, index):
-    name = os.path.basename(tokens[index]).lower()
-    if name == "eval":
-        return " ".join(tokens[index + 1:])
-    if name in GIT_INNER_SHELLS:
-        args = tokens[index + 1:]
-        position = 0
-        while position < len(args):
-            token = args[position]
-            if token == "-c":
-                return args[position + 1] if position + 1 < len(args) else ""
-            if token == "--" or not token.startswith("-"):
-                break
-            position += 1
-    return ""
-
-
-def git_stages_extra(args):
-    for token in args:
-        if token == "--":
-            break
-        if token in ("--all", "--include", "--only") \
-                or token.startswith("--include=") or token.startswith("--only="):
-            return True
-        if re.match(r"^-[a-zA-Z]+$", token) and re.search(r"[aio]", token[1:]):
-            return True
-    return False
-
-
-def git_commit(command, start_cwd, depth=0):
-    if not bash_target or not command:
-        return None
-    command = bash_target.expand_variables(command)[:bash_target.COMMAND_MAX_BYTES]
-    run_dir = start_cwd or "."
-    for tokens, _ in bash_target.shell_segments(command):
-        index = bash_target.command_index(tokens)
-        if index >= len(tokens):
-            continue
-        name = os.path.basename(tokens[index])
-        folder = segment_dir(tokens, index)
-        if folder is not None:
-            run_dir = folder
-            continue
-        env = segment_env(tokens, index)
-        if not GIT_BIN_RE.match(name):
-            if depth == 0:
-                inner = inner_command(tokens, index)
-                if inner:
-                    found = git_commit(inner, run_dir, depth + 1)
-                    if found:
-                        return found
-            continue
-        base = run_dir
-        git_dir = env.get("GIT_DIR")
-        work_tree = env.get("GIT_WORK_TREE")
-        args = tokens[index + 1:]
-        position = 0
-        while position < len(args):
-            token = args[position]
-            if token == "--":
-                break
-            if token == "-C":
-                position += 1
-                if position < len(args):
-                    candidate = args[position]
-                    base = candidate if os.path.isabs(candidate) else os.path.join(base, candidate)
-                position += 1
-                continue
-            if token == "-c" or token in GIT_VALUE_GLOBALS:
-                position += 1
-                if position < len(args):
-                    if token == "--git-dir":
-                        git_dir = args[position]
-                    elif token == "--work-tree":
-                        work_tree = args[position]
-                position += 1
-                continue
-            if token.startswith("--git-dir="):
-                git_dir = token.split("=", 1)[1]
-                position += 1
-                continue
-            if token.startswith("--work-tree="):
-                work_tree = token.split("=", 1)[1]
-                position += 1
-                continue
-            if token.startswith("-"):
-                position += 1
-                continue
-            break
-        if position >= len(args) or args[position] != "commit":
-            continue
-        root = base
-        if work_tree:
-            root = work_tree if os.path.isabs(work_tree) else os.path.join(base, work_tree)
-        elif git_dir:
-            git_path = git_dir if os.path.isabs(git_dir) else os.path.join(base, git_dir)
-            parent, tail = os.path.split(os.path.normpath(git_path))
-            root = parent if tail == ".git" else git_path
-        return os.path.abspath(root), git_stages_extra(args[position + 1:])
-    return None
-
-
-def handoff_disabled(root):
-    if gate_scope is not None:
-        return gate_scope.handoff_disabled(root, allow_uncommitted=not bool(session_id))
-    if not project_config:
-        return False
-    try:
-        config, _ = project_config.load_config(root)
-    except Exception:
-        return False
-    return bool(config and config.get("handoff") == "off")
-
-
-def handoff_script():
-    root = os.environ.get("FE_ARCH_ROOT") or os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-    return os.path.join(root, "scripts", "handoff.py")
-
-
-def commit_block(root, all_files, bug=False):
-    if not handoff or not os.path.isdir(root) or handoff_disabled(root):
-        return ""
-    files = handoff.staged_files(root)
-    if all_files:
-        files += handoff.changed_files(root)
-    found = handoff.problems(root, sorted(set(files)), require_test=bug)
-    if not found:
-        return ""
-    return (
-        "Blocked. Before a commit, write the logic handoff a person can read and debug from. "
-        + " ".join(found)
-        + " Write `%s` with sections Logic, Implementation, Decisions, Debug without AI, Risks, Q&A; "
-          "name every staged source file; ask the user the Q&A in chat; then ask the user to run: "
-          'python3 "%s" approve --root "%s". Do not run approve yourself.'
-        % (handoff.HANDOFF_PATH, handoff_script(), root)
-    )
-
-
 def project_root(start):
     root = gate_scope.repo_root(start) if gate_scope and start else None
     return root or start or ""
@@ -250,16 +77,13 @@ def label_session():
 
 
 tool_use_id = (tool_call.get("id") or "") if isinstance(tool_call, dict) else ""
-commit = None
 command = ""
 declared = []
 if tool_name == "run_command":
     command = tool_args.get("CommandLine") or tool_args.get("commandLine") or ""
-    if hook_event_name == "PreToolUse":
-        commit = git_commit(command, cwd)
     path = bash_target.write_target(command, cwd) if bash_target else ""
     declared = label_store.declared_lines(command) if label_store and not path else []
-    if hook_event_name == "PreToolUse" and not path and not declared and not commit:
+    if hook_event_name == "PreToolUse" and not path and not declared:
         if worktree_guard is not None:
             worktree_guard.capture_snapshot(project_root(cwd), cwd, label_session(), tool_use_id)
         print(json.dumps({"decision": "allow"}))
@@ -828,7 +652,7 @@ if hook_event_name == "PreInvocation":
     sys.exit(0)
 
 # --- PreToolUse: label declaration --------------------------------------
-if hook_event_name == "PreToolUse" and tool_name == "run_command" and not path and not commit:
+if hook_event_name == "PreToolUse" and tool_name == "run_command" and not path:
     if declared:
         saved = label_store.save(label_session(), "", request_key, declared) if label_store else False
         if not saved:
@@ -839,15 +663,6 @@ if hook_event_name == "PreToolUse" and tool_name == "run_command" and not path a
             sys.exit(0)
     print(json.dumps({"decision": "allow"}))
     sys.exit(0)
-
-if hook_event_name == "PreToolUse" and tool_name == "run_command" and commit:
-    reason = commit_block(commit[0], commit[1], bug=bool(state.get("bug")))
-    if reason:
-        print(json.dumps({"decision": "deny", "reason": reason}))
-    else:
-        print(json.dumps({"decision": "allow"}))
-    sys.exit(0)
-
 
 def declare_command(bug_edit):
     target = os.path.basename(path) or "this file"

@@ -5,7 +5,7 @@ File map của plugin fe-kit. Mỗi node một trách nhiệm. Đọc từ trên
 ```text
 plugin-architecture
 ├── .claude-plugin/
-│   ├── plugin.json          manifest: tên fe-kit, version 1.51.0
+│   ├── plugin.json          manifest: tên fe-kit, version 1.52.0
 │   └── marketplace.json     khai báo marketplace để /plugin install fe-kit@fe-kit
 ├── .devin-plugin/
 │   ├── plugin.json          manifest Devin (Devin ưu tiên .devin-plugin/ trước .claude-plugin/)
@@ -23,20 +23,17 @@ plugin-architecture
 │   │   ├── patch_target()   apply_patch không có file_path → xét mọi đường dẫn `*** Update File:` / `+++ b/`, lấy file đầu tiên thuộc code sản phẩm
 │   │   ├── bug state        UserPromptSubmit lưu bug_signal(prompt) vào state; PreToolUse đọc lại — thay cho đọc transcript
 │   │   ├── declared_texts() label_store.load(session, "", request_key): nhãn từ echo exec hoặc dòng nhãn user gõ trong prompt
-│   │   ├── commit_block()   git commit qua exec → handoff.problems → block tới khi user approve .fe-kit/handoff.md
 │   │   ├── block            in {"decision":"block","reason":...}; PostToolUse lỗi thì exit 2 qua stderr
 │   │   └── emit()           hookSpecificOutput.additionalContext (event name thật của Devin)
 │   ├── fe-gate.sh           tìm python3, chuyển stdin JSON sang fe-gate.py; thiếu python3 thì bỏ qua (fail open)
 │   ├── fe-gate.py           lõi gate: state store theo `session_id`, chốt allow/deny, snapshot `PostToolUse`, bơm rule theo intent
 │   │   ├── git_commit()     :53   Bash command là `git commit`? → (repo root, có -a?)
-│   │   ├── commit_block()   :85   handoff.problems → deny tới khi .fe-kit/handoff.md được user approve
 │   │   ├── wording_exempt() :681  Edit/MultiEdit đi qua khi token diff chỉ đổi copy/style/comment
 │   │   ├── gated_view       :709  Write/Edit/MultiEdit: gate_scope.in_scope(file); Bash: bash_target đã lọc
 │   │   ├── gate_open()      :718  owner + reuse decision có đủ? bug edit thì có nhãn repro?
 │   │   ├── conflict_edit()  :625  edit có conflict marker? → qua gate ngay
 │   │   ├── run_repo_rules() :919  gọi <repo>/.claude/rules.sh nếu có, fail → exit 2
 │   │   └── emit()           :940  in JSON additionalContext trả cho hook
-│   ├── handoff.py           gate trước commit: staged/changed file nào cần `.fe-kit/handoff.md`, sections nào thiếu, approve của user còn hiệu lực không (sửa sau approve → stale)
 │   ├── label_store.py       nhãn khai báo bằng một lệnh `echo`/`printf`: đọc từ Bash payload, lưu theo session_id (hoặc transcript) + agent + request
 │   ├── bash_target.py       Bash command → file code sản phẩm nó ghi (redirect, tee, cp/mv, sed/perl -i, script writeFileSync/write_text, đọc cả file script, theo cd, đổi /c/x thành C:/x); xét mọi file đích. Đường dẫn code chỉ biết lúc chạy (glob, regex, subshell, pushd, eval, source, hai cd, cd $X, chdir trong script) → vẫn gate; /tmp của Git Bash đổi sang thư mục temp thật; file đích còn `$`/backtick sau khi thế biến môi trường → vẫn gate. Thân heredoc chỉ bỏ qua khi cả lệnh chỉ gồm các heredoc cat/tee có delimiter trong nháy (<<'EOF'), ghi ra file thường (không >( ), $( ), backtick). Ký tự xuống dòng kết thúc tên file đích
 │   ├── gate_scope.py        in_scope(file): file có phải code sản phẩm? Có trong git repo + khớp `scope` của `.fe-kit/config.{yaml,yml,json}` gần file nhất (đi lên tới git root; không khai scope = mọi file) + không khớp `exclude`. Glob tính từ thư mục của config đó (monorepo). Config và danh sách file tracked (`head_files`) lấy từ `HEAD` (git ls-tree/show), nên agent sửa config trên đĩa không mở được gate. Đường dẫn qua realpath (junction, symlink, tên 8.3). Repo lồng dưới repo của dự án (CLAUDE_PROJECT_DIR / cwd) không thu hẹp được repo dự án; repo nằm trên dự án chỉ có tiếng nói qua config đã commit. `.git` không có HEAD (và không phải gitfile) không tính là repo. Bash chỉ gate lệnh có target đọc được
@@ -70,7 +67,7 @@ plugin-architecture
 │   │   ├── CHANGELOG.md     lịch sử version
 │   │   ├── playbooks/       10 playbook: new-ui, legacy-screen-flow, fix-bug, refactor-ui, perf-ui, review-ui, review-diff, review-invariants, cleanup, author-loop — mỗi playbook gọi references/
 │   │   ├── references/      chi tiết: ownership, reuse, performance, code-quality, audit, REVIEW_CHECKLIST + review-checks (bảng F-item) + review-output (bản report người đọc), feature-isolation, external,
-│   │   │                    handoff (gate trước commit), smells-checklist + fowler-checklist + posd-checklist
+│   │   │                    smells-checklist + fowler-checklist + posd-checklist
 │   │   │                    + tidy-checklist + test-checklist (bộ chấm SM/F/O/T/U), patterns, frontend-moves
 │   │   └── evals/           evals.json + triggers.json; reports/ chứa 2 report eval (e2e-gate, ut-review)
 │   ├── convergence-gate/

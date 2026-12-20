@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.52.0
+
+- Removed the commit approval workflow from all fe-kit hosts. Verification and push approval remain independent.
+- **Feature-spec sequencing (`skills/feature-spec/SKILL.md`, `playbooks/new-ui.md`, `playbooks/legacy-screen-flow.md`):** The `[FEAT]` document now explicitly follows diagnostic verification but precedes final commit-gating verification, removing the ordering conflict where writing the spec invalidated an evidence receipt.
+- Version `1.52.0` synced across `package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.devin-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `README.md`, and `CODEMAP.md`.
+
 ## 1.51.0
 
 - **Sharpened `C6` (`skills/fe-kit/references/REVIEW_CHECKLIST.md`):** Mutation responses must never overwrite edits typed after the write started — fields left editable during an in-flight write that a response then resets are a FAIL; correct fixes are disable-during-write or response-merge. Source: cross-repo experiment where both implementations silently discarded keystrokes typed during a save.

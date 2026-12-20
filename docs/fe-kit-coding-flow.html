@@ -66,7 +66,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 1036 420" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="fekit-coding-title fekit-coding-desc">
         <title id="fekit-coding-title">Luồng coding có fe-kit</title>
-        <desc id="fekit-coding-desc">Agent hiểu bài toán và truy vết về owner trước khi khai nhãn; gate chặn edit đến khi đủ nhãn và chặn commit đến khi user approve handoff.</desc>
+        <desc id="fekit-coding-desc">Agent hiểu bài toán và truy vết về owner trước khi khai nhãn; gate chặn edit đến khi đủ nhãn.</desc>
         <defs>
           <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
             <circle cx="11" cy="11" r="0.8" fill="rgba(45,49,66,0.10)"/>
@@ -143,16 +143,6 @@
         <!-- post-write note -->
         <line x1="646" y1="204" x2="646" y2="188" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow-sm)"/>
 
-        <!-- handoff artifact down at step 7 -->
-        <line x1="846" y1="188" x2="846" y2="204" stroke="#4f5d75" stroke-width="1.0" marker-end="url(#arrow)"/>
-
-        <!-- commit verdict up: blocked until approve — focal arrow -->
-        <line x1="878" y1="204" x2="878" y2="188" stroke="#bf4520" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
-
-        <!-- ask user / approve pair at step 7 -->
-        <line x1="854" y1="124" x2="854" y2="108" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow-sm)"/>
-        <line x1="886" y1="108" x2="886" y2="124" stroke="#4f5d75" stroke-width="1.0" marker-end="url(#arrow)"/>
-
         <!-- ===== Nodes ===== -->
 
         <!-- USER lane: y44 -->
@@ -162,13 +152,6 @@
         <text x="198" y="70" fill="#2d3142" font-size="9" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Yêu cầu task</text>
         <text x="198" y="84" fill="#4f5d75" font-size="6.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">bug · new ui · refactor</text>
         <text x="198" y="96" fill="#5a6580" font-size="6.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">chọn playbook theo loại</text>
-
-        <rect x="820" y="44" width="100" height="64" rx="4" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
-        <rect x="824" y="48" width="14" height="10" rx="2" fill="rgba(191,69,32,0.18)"/>
-        <text x="831" y="56" fill="#bf4520" font-size="6" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">USR</text>
-        <text x="870" y="70" fill="#2d3142" font-size="9" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Trả lời + approve</text>
-        <text x="870" y="84" fill="#4f5d75" font-size="6.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">điểm ma sát duy nhất</text>
-        <text x="870" y="96" fill="#5a6580" font-size="6.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">lệnh approve</text>
 
         <!-- AGENT lane: y124 -->
 
@@ -220,13 +203,11 @@
         <text x="758" y="164" fill="#4f5d75" font-size="6.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">typecheck · lint · test</text>
         <text x="758" y="176" fill="#5a6580" font-size="6.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">kiểm surface thật</text>
 
-        <!-- step 7: handoff + commit -->
         <rect x="820" y="124" width="100" height="64" rx="4" fill="#ffffff" stroke="rgba(45,49,66,0.25)" stroke-width="1"/>
         <rect x="824" y="128" width="14" height="10" rx="2" fill="rgba(45,49,66,0.12)"/>
         <text x="831" y="136" fill="#2d3142" font-size="6" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">AGT</text>
-        <text x="870" y="150" fill="#2d3142" font-size="9" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Handoff + hỏi</text>
-        <text x="870" y="164" fill="#4f5d75" font-size="6.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">3–5 câu · commit</text>
-        <text x="870" y="176" fill="#5a6580" font-size="6.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">.fe-kit/handoff.md</text>
+        <text x="870" y="150" fill="#2d3142" font-size="9" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Commit</text>
+        <text x="870" y="164" fill="#4f5d75" font-size="6.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">khi được yêu cầu</text>
 
         <!-- GATE lane: y204 -->
 
@@ -262,14 +243,6 @@
         <text x="646" y="244" fill="#4f5d75" font-size="6.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">note hoặc exit 2</text>
         <text x="646" y="256" fill="#5a6580" font-size="6.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PostToolUse</text>
 
-        <!-- chặn commit — focal -->
-        <rect x="820" y="204" width="100" height="64" rx="4" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
-        <rect x="824" y="208" width="14" height="10" rx="2" fill="rgba(191,69,32,0.18)"/>
-        <text x="831" y="216" fill="#bf4520" font-size="6" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">GAT</text>
-        <text x="870" y="230" fill="#2d3142" font-size="9" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Chặn commit</text>
-        <text x="870" y="244" fill="#4f5d75" font-size="6.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">thiếu handoff/approve</text>
-        <text x="870" y="256" fill="#5a6580" font-size="6.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">handoff.py</text>
-
         <!-- ===== Legend ===== -->
         <text x="144" y="292" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">STEPS</text>
         <g font-family="'Geist Mono', ui-monospace, monospace">
@@ -298,7 +271,7 @@
 
         <text x="144" y="320" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">FLOW</text>
         <line x1="230" y1="316" x2="262" y2="316" stroke="#4f5d75" stroke-width="1.0" marker-end="url(#arrow)"/>
-        <text x="270" y="320" fill="#4f5d75" font-size="8" font-family="'Geist', system-ui, sans-serif">hand-off</text>
+        <text x="270" y="320" fill="#4f5d75" font-size="8" font-family="'Geist', system-ui, sans-serif">chuyển bước</text>
         <line x1="360" y1="316" x2="392" y2="316" stroke="#bf4520" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
         <text x="400" y="320" fill="#4f5d75" font-size="8" font-family="'Geist', system-ui, sans-serif">quyết định của gate</text>
         <line x1="550" y1="316" x2="582" y2="316" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow-sm)"/>

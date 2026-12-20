@@ -1,6 +1,6 @@
 # fe-kit
 
-![version](https://img.shields.io/badge/version-1.51.0-blue)
+![version](https://img.shields.io/badge/version-1.52.0-blue)
 ![hosts](https://img.shields.io/badge/hosts-Claude%20Code%20%7C%20Devin%20%7C%20omp-6e56cf)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
@@ -61,14 +61,6 @@ nếu không, gate coi config là hỏng và chặn mọi file code.
 **Code viết lần thứ hai.** `Decision:` phải là `reuse`, `extend`, `feature-local`,
 hoặc `shared`. `shared` chỉ hợp lệ khi có từ hai consumer thật trở lên, nêu tên.
 Bug fix còn bị hỏi: giá trị này đã có state hay prop nào giữ chưa?
-
-**Người đọc không debug được.** Trước `git commit`, agent phải viết `.fe-kit/handoff.md`:
-Logic, Implementation (từng file và hàm giữ bước nào), Decisions, Debug without AI (lệnh
-reproduce, file:line để xem, lỗi nghĩa là gì, cách xác nhận fix, rollback), Risks, Q&A.
-Agent hỏi bạn 3–5 câu về state holder, nhánh dễ sót và check chứng minh fix; câu trả lời
-được ghi lại. Bạn chạy lệnh approve trong `skills/fe-kit/references/handoff.md`; commit bị
-chặn đến lúc đó, và sửa file sau khi approve thì phải approve lại. Repo muốn tắt:
-`handoff: "off"` trong `.fe-kit/config.yaml`.
 
 **Chỉ review khi user yêu cầu.** Agent không tự review sau khi edit. Khi được yêu cầu, người viết diff không được review diff đó. Claude Code có
 agent `fe-kit:reviewer` read-only; omp dùng một context sạch chỉ nhận diff range và playbook.

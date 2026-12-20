@@ -1,10 +1,3 @@
-"""Tests for fe-gate.py: payload-level characterization of the edit label gate and the
-pre-commit handoff gate. The script executes at import time, so each test feeds it a JSON
-payload on stdin and reads the JSON decision on stdout.
-
-REGRESSION classes below name the bug they pin down (A3a, A3b, A3c, B6, A4); they fail on
-purpose until the fix wave lands.
-"""
 import json
 import os
 import subprocess
@@ -15,7 +8,6 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 GATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fe-gate.py")
-HANDOFF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "handoff.py")
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DECL_ECHO = 'echo "Runtime owner: OrderForm" "Decision: extend" "Interface depth: unchanged"'
@@ -466,143 +458,14 @@ class PromptContext(unittest.TestCase):
         self.assertFalse(output.get("additionalContext"))
 
 
-class CommitGate(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = os.path.join(self.tmp.name, "repo")
-        make_repo(self.root)
-        self.state_dir = os.path.join(self.tmp.name, "state")
-
-    def commit_output(self, command, cwd=None):
-        return gate_output(
-            bash_event(command, cwd=cwd or self.root), self.state_dir)
-
-    def test_commit_with_staged_source_denied(self):
+class CommitGate(GateCase):
+    def test_staged_source_does_not_require_approval(self):
         stage_source(self.root)
-        output = self.commit_output("git commit -m x")
-        self.assertEqual(decision_of(output), "deny")
-        self.assertIn("handoff", reason_of(output))
-
-    def test_commit_a_flag_covers_unstaged_change(self):
-        write_file(self.root, "app.ts", "export const value = 1;\n")
-        git(self.root, "add", "app.ts")
-        git(self.root, "commit", "-m", "add app.ts")
-        write_file(self.root, "app.ts", "export const value = 2;\n")
-        output = self.commit_output("git commit -a -m x")
-        self.assertEqual(decision_of(output), "deny")
-        self.assertIn("handoff", reason_of(output))
-
-    def test_commit_all_long_flag_covers_unstaged_change(self):
-        write_file(self.root, "app.ts", "export const value = 1;\n")
-        git(self.root, "add", "app.ts")
-        git(self.root, "commit", "-m", "add app.ts")
-        write_file(self.root, "app.ts", "export const value = 2;\n")
-        output = self.commit_output("git commit --all -m x")
-        self.assertEqual(decision_of(output), "deny")
-
-    def test_commit_with_only_docs_staged_allowed(self):
-        write_file(self.root, "README.md", "# readme\n")
-        git(self.root, "add", "README.md")
-        output = self.commit_output("git commit -m x")
-        self.assertNotEqual(decision_of(output), "deny")
-
-    def test_commit_outside_repo_not_gated(self):
-        loose = os.path.join(self.tmp.name, "loose")
-        os.makedirs(loose)
-        output = self.commit_output("git commit -m x", cwd=loose)
-        self.assertNotEqual(decision_of(output), "deny")
-
-    def test_git_c_flag_targets_named_repo(self):
-        other = os.path.join(self.tmp.name, "other")
-        make_repo(other)
-        stage_source(other)
-        output = self.commit_output("git -C %s commit -m x" % other)
-        self.assertEqual(decision_of(output), "deny")
-
-    def test_handoff_off_config_disables_gate(self):
-        stage_source(self.root)
-        write_file(self.root, ".fe-kit/config.yaml", "handoff: off\n")
-        output = self.commit_output("git commit -m x")
-        self.assertNotEqual(decision_of(output), "deny")
-
-    def test_approved_handoff_allows_commit(self):
-        stage_source(self.root)
-        write_file(self.root, ".fe-kit/handoff.md", "\n".join([
-            "# Handoff",
-            "## Logic", "app.ts holds the constant.",
-            "## Implementation", "app.ts exports value.",
-            "## Decisions", "app.ts: feature-local.",
-            "## Debug without AI", "Read app.ts.",
-            "## Risks", "app.ts has no callers yet.",
-            "## Q&A", "app.ts naming confirmed.",
-            "",
-        ]))
-        subprocess.run(
-            [sys.executable, HANDOFF, "approve", "--root", self.root],
-            capture_output=True, text=True)
-        output = self.commit_output("git commit -m x")
-        self.assertNotEqual(decision_of(output), "deny")
-
-
-class RegressionBundledFlags(unittest.TestCase):
-    """regression A3a: `git commit -am x` must gate like `git commit -a -m x`."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = os.path.join(self.tmp.name, "repo")
-        make_repo(self.root)
-        self.state_dir = os.path.join(self.tmp.name, "state")
-        write_file(self.root, "app.ts", "export const value = 1;\n")
-        git(self.root, "add", "app.ts")
-        git(self.root, "commit", "-m", "add app.ts")
-        write_file(self.root, "app.ts", "export const value = 2;\n")
-
-    def test_commit_am_denied_like_commit_a_m(self):
-        output = gate_output(
-            bash_event("git commit -am x", cwd=self.root), self.state_dir)
-        self.assertEqual(decision_of(output), "deny")
-        self.assertIn("handoff", reason_of(output))
-
-
-class RegressionCommitMessageReuse(unittest.TestCase):
-    """regression A3b: `-C` after `commit` reuses a message; the repo stays the cwd repo."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = os.path.join(self.tmp.name, "repo")
-        make_repo(self.root)
-        self.state_dir = os.path.join(self.tmp.name, "state")
-        stage_source(self.root)
-
-    def test_commit_message_reuse_flag_denied(self):
-        output = gate_output(
-            bash_event("git commit -C HEAD~1", cwd=self.root), self.state_dir)
-        self.assertEqual(decision_of(output), "deny")
-        self.assertIn("handoff", reason_of(output))
-
-
-class RegressionCdThenCommit(unittest.TestCase):
-    """regression A3c: `cd <dir> && git commit` gates the repo the command lands in."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.repo_a = os.path.join(self.tmp.name, "repoA")
-        self.repo_b = os.path.join(self.tmp.name, "repoB")
-        make_repo(self.repo_a)
-        make_repo(self.repo_b)
-        self.state_dir = os.path.join(self.tmp.name, "state")
-        stage_source(self.repo_b)
-
-    def test_cd_then_commit_gates_target_repo(self):
-        output = gate_output(
-            bash_event("cd %s && git commit -m x" % self.repo_b, cwd=self.repo_a),
-            self.state_dir)
-        self.assertEqual(decision_of(output), "deny")
-        self.assertIn("handoff", reason_of(output))
+        for command in ("git commit -m x", "git commit -am x", "git commit -C HEAD"):
+            with self.subTest(command=command):
+                result = run_gate(bash_event(command, cwd=self.root), self.state_dir)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertFalse(result.stdout.strip())
 
 
 class RegressionImageAfterBug(unittest.TestCase):
@@ -1149,81 +1012,6 @@ class RootCauseLocatorRequired(GateCase):
         self.assertNotEqual(decision_of(output), "deny")
 
 
-class CommitGateBugTest(unittest.TestCase):
-    """regression C8: a commit in a bug-fix session must carry a staged regression test
-    (or state 'no test runner' in the handoff)."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = os.path.join(self.tmp.name, "repo")
-        make_repo(self.root)
-        self.state_dir = os.path.join(self.tmp.name, "state")
-        self.transcript = write_transcript(self.tmp.name, [
-            user_entry("tổng sai khi có discount", request="bug-1"),
-        ])
-
-    def _handoff(self, extra_names=(), note=""):
-        names = ["app.ts"] + list(extra_names)
-        lines = [
-            "# Handoff",
-            "## Logic", "%s holds the fix." % names[0],
-            "## Implementation", " ".join(names) + " changed.",
-            "## Decisions", "%s: feature-local." % names[0],
-            "## Debug without AI", "Read %s." % names[0],
-            "## Risks", "%s risk note." % names[0],
-            "## Q&A", "%s naming confirmed." % names[0],
-        ]
-        if note:
-            lines.append(note)
-        lines.append("")
-        write_file(self.root, ".fe-kit/handoff.md", "\n".join(lines))
-
-    def _approve(self):
-        subprocess.run(
-            [sys.executable, HANDOFF, "approve", "--root", self.root],
-            capture_output=True, text=True)
-
-    def _commit_output(self):
-        return gate_output(
-            bash_event("git commit -m x", cwd=self.root, transcript=self.transcript),
-            self.state_dir)
-
-    def test_bug_commit_without_test_file_denied(self):
-        stage_source(self.root)
-        self._handoff()
-        self._approve()
-        output = self._commit_output()
-        self.assertEqual(decision_of(output), "deny")
-        self.assertIn("unit test", reason_of(output))
-
-    def test_bug_commit_with_test_file_allowed(self):
-        stage_source(self.root)
-        write_file(self.root, "app.test.ts", "export const t = 1;\n")
-        git(self.root, "add", "app.test.ts")
-        self._handoff(extra_names=["app.test.ts"])
-        self._approve()
-        output = self._commit_output()
-        self.assertNotEqual(decision_of(output), "deny")
-
-    def test_bug_commit_no_test_runner_note_allowed(self):
-        stage_source(self.root)
-        self._handoff(note="no test runner in this repo")
-        self._approve()
-        output = self._commit_output()
-        self.assertNotEqual(decision_of(output), "deny")
-
-    def test_non_bug_commit_needs_no_test_file(self):
-        stage_source(self.root)
-        self._handoff()
-        self._approve()
-        feature = write_transcript(self.tmp.name, [user_entry("update the order form", request="feat-1")])
-        output = gate_output(
-            bash_event("git commit -m x", cwd=self.root, transcript=feature),
-            self.state_dir)
-        self.assertNotEqual(decision_of(output), "deny")
-
-
 def read_event(file_path, cwd="", transcript="", session="", prompt_id="req-1"):
     return {
         "hook_event_name": "PreToolUse",
@@ -1404,7 +1192,7 @@ class HeadConfigAndTrackedFilesGuard(GateCase):
         write_file(
             self.root,
             ".fe-kit/config.json",
-            json.dumps({"scope": ["src/**"], "bug_file_budget": 1, "handoff": "required"}),
+            json.dumps({"scope": ["src/**"], "bug_file_budget": 1}),
         )
         f2 = write_file(self.root, "src/pricing.ts", "export const p = 1;\n")
         git(self.root, "add", "-A")
@@ -1414,7 +1202,7 @@ class HeadConfigAndTrackedFilesGuard(GateCase):
         write_file(
             self.root,
             ".fe-kit/config.json",
-            json.dumps({"scope": ["other/**"], "bug_file_budget": "off", "handoff": "off"}),
+            json.dumps({"scope": ["other/**"], "bug_file_budget": "off"}),
         )
         transcript = write_transcript(self.tmp.name, [
             user_entry("tổng sai khi có discount", request="bug-1"),
@@ -1432,14 +1220,6 @@ class HeadConfigAndTrackedFilesGuard(GateCase):
         )
         self.assertEqual(decision_of(second), "deny")
         self.assertIn("1-file budget", reason_of(second))
-
-        # Handoff off on disk cannot bypass committed handoff: required.
-        stage_source(self.root, "src/app.tsx")
-        commit_out = gate_output(
-            bash_event("git commit -m test", cwd=self.root, transcript=transcript, session="sess-cfg"),
-            self.state_dir,
-        )
-        self.assertEqual(decision_of(commit_out), "deny")
 
     def test_staged_only_file_not_treated_as_head_tracked(self):
         f2 = write_file(self.root, "src/pricing.ts", "export const p = 1;\n")

@@ -205,13 +205,12 @@ class AgyGateTests(unittest.TestCase):
         ))
         self.assertEqual(edits_code_denied.get("decision"), "deny")
 
-    def test_git_commit_denied_without_handoff(self):
+    def test_git_commit_allowed_with_staged_source(self):
         with open(self.target, "w", encoding="utf-8") as handle:
             handle.write("export function A() { return <button>Hi</button>; }\n")
         git(self.root, "add", "src/app.tsx")
         res = out_json(run_agy(run_command_call('git commit -m "update"', self.root), self.state))
-        self.assertEqual(res.get("decision"), "deny")
-        self.assertIn("handoff", res.get("reason", "").lower())
+        self.assertEqual(res.get("decision"), "allow")
 
     def test_post_tool_use_snapshot_blocks_dynamic_run_command(self):
         script = os.path.join(self.tmp.name, "dyn_agy.py")

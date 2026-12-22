@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.53.0
+
+- **One-pass legacy parity (`skills/legacy-parity-check/SKILL.md`):** Replace the read-only comparison with an ID-based inventory, a fixed case matrix (processing order, paired errors, event × state, action sequences, concurrency, boundary values, permissions), scripted runs on both systems with a 7-aspect diff, and a blind gap-hunting round. `Khớp` now requires a real run on both systems.
+- **Measured completion gate:** Full case execution, branch coverage, 20 seeded faults in an isolated worktree, and 200 consecutive random sequences without a new difference; the report states `ĐẠT` / `CHƯA ĐẠT`. Re-run mode replays the whole matrix after fixes and flags regressions.
+- Version `1.53.0` synced across `package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.devin-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `README.md`, and `CODEMAP.md`.
+
 ## 1.52.0
 
 - Removed the commit approval workflow from all fe-kit hosts. Verification and push approval remain independent.

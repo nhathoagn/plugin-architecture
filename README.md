@@ -1,6 +1,6 @@
 # fe-kit
 
-![version](https://img.shields.io/badge/version-1.52.0-blue)
+![version](https://img.shields.io/badge/version-1.53.0-blue)
 ![hosts](https://img.shields.io/badge/hosts-Claude%20Code%20%7C%20Devin%20%7C%20omp-6e56cf)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
@@ -117,9 +117,13 @@ Skill `legacy-parity-check`. Đầu vào: một hoặc nhiều mã màn `{SID}` 
 `DA2010, DA2020, DA2030`). Tự kiểm kê toàn bộ file hệ cũ (`§A` + cổng chống sót file `§A7`)
 và hệ mới (`§B`), đọc trọn từng file từ đầu đến cuối thay vì đọc lướt.
 
+Lập ma trận case cố định, chạy thật cả hai hệ bằng script tự diff, rồi qua cổng hoàn thành:
+100% case đã chạy, coverage nhánh, 20 lỗi giả, 200 chuỗi thao tác ngẫu nhiên.
+
 Ra báo cáo đối chiếu theo 4 mảng (validate BE, nghiệp vụ BE, trạng thái màn hình FE, validate
 & nghiệp vụ FE) với 4 kết luận `Khớp` / `Khác — NG` / `Khác — CR ({mã CR})` / `Chưa xác minh`,
-kèm bảng **Độ phủ đọc** ở cuối. Skill này **chỉ đọc, không sửa code**.
+kèm kết quả cổng `ĐẠT` / `CHƯA ĐẠT` và bảng **Độ phủ đọc**. Gọi lại sau khi sửa để chạy lại
+toàn bộ ma trận. Skill này **không sửa code**; case ghi dữ liệu chỉ chạy trên DB local.
 
 ## Báo cáo UT
 

@@ -1,6 +1,6 @@
 # fe-kit
 
-![version](https://img.shields.io/badge/version-1.53.0-blue)
+![version](https://img.shields.io/badge/version-1.54.0-blue)
 ![hosts](https://img.shields.io/badge/hosts-Claude%20Code%20%7C%20Devin%20%7C%20omp-6e56cf)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
@@ -111,18 +111,25 @@ Ra báo cáo chênh lệch: từng item trong ảnh, có hay thiếu trong code,
 kích thước có khớp không, kèm `file:line`. Rồi đối chiếu runtime bằng ảnh chụp màn đang chạy.
 Skill này **không sửa code**.
 
+## Tránh lỗi lệch hệ cũ khi code mới
+
+Skill `legacy-code-guard`. Đầu vào: mã màn `{SID}` và phần sắp code (ô nhập, event hoặc cả màn).
+Lập bảng hành vi từng event trước khi code, tra bảng bẫy đúng với file đang viết (BE / SQL / FE),
+rồi tự soát bằng grep và một bộ case ngắn trên cả hai hệ. Soát cả màn đã xong thì dùng
+`legacy-parity-check`.
+
 ## Soát khác biệt hệ cũ ↔ hệ mới
 
 Skill `legacy-parity-check`. Đầu vào: một hoặc nhiều mã màn `{SID}` (vd `DA2010`, hoặc cụm
 `DA2010, DA2020, DA2030`). Tự kiểm kê toàn bộ file hệ cũ (`§A` + cổng chống sót file `§A7`)
 và hệ mới (`§B`), đọc trọn từng file từ đầu đến cuối thay vì đọc lướt.
 
-Lập ma trận case cố định, chạy thật cả hai hệ bằng script tự diff, rồi qua cổng hoàn thành:
-100% case đã chạy, coverage nhánh, 20 lỗi giả, 200 chuỗi thao tác ngẫu nhiên.
+Lập ma trận case cố định, chạy thật cả hai hệ bằng script tự diff, rồi tìm chỗ sót một vòng.
+Coverage bằng công cụ, lỗi giả và chuỗi thao tác ngẫu nhiên chỉ làm khi được yêu cầu.
 
 Ra báo cáo đối chiếu theo 4 mảng (validate BE, nghiệp vụ BE, trạng thái màn hình FE, validate
 & nghiệp vụ FE) với 4 kết luận `Khớp` / `Khác — NG` / `Khác — CR ({mã CR})` / `Chưa xác minh`,
-kèm kết quả cổng `ĐẠT` / `CHƯA ĐẠT` và bảng **Độ phủ đọc**. Gọi lại sau khi sửa để chạy lại
+kèm kết quả `ĐẠT` / `CHƯA ĐẠT` và bảng **Độ phủ đọc**. Gọi lại sau khi sửa để chạy lại
 toàn bộ ma trận. Skill này **không sửa code**; case ghi dữ liệu chỉ chạy trên DB local.
 
 ## Báo cáo UT
@@ -356,6 +363,7 @@ extensions/fe-gate.ts    adapter omp
 fixtures/                input cố tình lỗi để kiểm review tool (review-seed.ts + fixed/)
 skills/fe-kit/           SKILL.md, 10 playbook, references, evals
 skills/convergence-gate/ cổng đóng vòng cuối: post-merge check, CSS/variant sweep, real-data gate, 6-criteria matrix
+skills/legacy-code-guard/  tránh lỗi lệch hệ cũ khi code mới: bảng hành vi, bảng bẫy, tự soát ngắn
 skills/legacy-parity-check/  soát khác biệt hệ cũ ↔ hệ mới theo {SID}
 skills/ui-image-check/   so ảnh với code
 skills/ut-report/        báo cáo UT + build_report.py
@@ -375,6 +383,7 @@ CODEMAP.md               bản đồ code: module nào gọi module nào
 | [`skills/fe-kit/SKILL.md`](skills/fe-kit/SKILL.md) | Workflow, 8 field, hard rule |
 | [`skills/fe-kit/playbooks/`](skills/fe-kit/playbooks/) | Từng loại việc một file |
 | [`skills/fe-kit/references/`](skills/fe-kit/references/) | Ownership, reuse, performance, audit, checklist F1–F26 |
+| [`skills/legacy-code-guard/SKILL.md`](skills/legacy-code-guard/SKILL.md) | Bảng hành vi, bảng bẫy và tự soát khi code mới cho màn viết lại |
 | [`skills/legacy-parity-check/SKILL.md`](skills/legacy-parity-check/SKILL.md) | Quy trình soát khác biệt hệ cũ ↔ hệ mới theo mã màn `{SID}` |
 | [`skills/refactor-depth-options/SKILL.md`](skills/refactor-depth-options/SKILL.md) | Ladder độ sâu refactor + khi nào phải hỏi |
 | [`skills/bug-report/SKILL.md`](skills/bug-report/SKILL.md) | Mẫu Subject, Description, Verify của ticket bug |

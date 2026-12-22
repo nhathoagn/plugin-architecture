@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.54.0
+
+- **New `skills/legacy-code-guard/SKILL.md`:** Prevent legacy drift while writing new code on a rewritten screen: a per-event behavior table before coding, 36 traps for BE, SQL Server → PostgreSQL, and FE taken from past parity fixes, and a short self-check (7 searches, 8 cases) sized to the change. Four checks (CR, shared rule, in-flight MR, outdated design) come before any parity fix.
+- **Leaner `skills/legacy-parity-check/SKILL.md`:** Merge duplicate cases, limit combinations to those that can change the result, accept code reading for static values, reuse framework notes across screens, and run one gap-hunting round (two at most). Tool-measured coverage, seeded faults, and random sequences now run only on request. The fix stage waits for a complete check and stops after two failed fixes of one cause.
+- Version `1.54.0` synced across `package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.devin-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `README.md`, and `CODEMAP.md`.
+
 ## 1.53.0
 
 - **One-pass legacy parity (`skills/legacy-parity-check/SKILL.md`):** Replace the read-only comparison with an ID-based inventory, a fixed case matrix (processing order, paired errors, event × state, action sequences, concurrency, boundary values, permissions), scripted runs on both systems with a 7-aspect diff, and a blind gap-hunting round. `Khớp` now requires a real run on both systems.

@@ -1,6 +1,6 @@
 ---
 name: legacy-parity-check
-description: Soát khác biệt hệ cũ ↔ hệ mới (legacy parity check) cho một hoặc nhiều mã màn hình `{SID}`, tìm hết lỗi trong một đợt — kiểm kê và đọc trọn file hai hệ, lập ma trận case cố định (thứ tự xử lý, hai lỗi cùng lúc, event × trạng thái, chuỗi thao tác, đồng thời, giá trị biên), chạy thật cả hai hệ bằng script tự diff, rồi qua cổng hoàn thành đo được (coverage nhánh, lỗi giả, chuỗi ngẫu nhiên). Không sửa code. Dùng khi được yêu cầu "parity check", "check parity", "soát khác biệt hệ cũ hệ mới", "so hệ cũ với hệ mới", "đối chiếu legacy", "tìm hết lỗi parity", "chạy lại parity", hoặc truyền mã màn hình (vd `DA2010`, `CA3020`, `DA2010, DA2020, DA2030`) để soát parity.
+description: Soát khác biệt hệ cũ ↔ hệ mới (legacy parity check) cho một hoặc nhiều mã màn hình `{SID}`, tìm hết lỗi trong một đợt — kiểm kê và đọc trọn file hai hệ, lập ma trận case cố định (thứ tự xử lý, hai lỗi cùng lúc, event × trạng thái, chuỗi thao tác, đồng thời, giá trị biên), chạy thật cả hai hệ bằng script tự diff, tìm chỗ sót một vòng rồi báo NG theo nguyên nhân gốc. Không sửa code. Dùng khi được yêu cầu "parity check", "check parity", "soát khác biệt hệ cũ hệ mới", "so hệ cũ với hệ mới", "đối chiếu legacy", "tìm hết lỗi parity", "chạy lại parity", hoặc truyền mã màn hình (vd `DA2010`, `CA3020`, `DA2010, DA2020, DA2030`) để soát parity.
 ---
 
 # legacy-parity-check — soát khác biệt hệ cũ ↔ hệ mới theo mã màn hình
@@ -21,7 +21,7 @@ Mục tiêu: tìm hết khác biệt trong **một đợt**. Gặp lỗi thì gh
 ## 1. Đầu vào và chuẩn hoá biến
 
 - **Bắt buộc:** Một hoặc nhiều mã màn hình `{SID}` (vd `DA2010` hoặc `DA2010, DA2020, DA2030`).
-- **Chạy lại:** Màn đã có ma trận từ lần trước (sau khi sửa lỗi) → chạy lại **toàn bộ** ma trận, không chỉ các case NG, cùng chuỗi ngẫu nhiên với seed mới (§6.4). Đọc lại phần code đã đổi và thêm case cho nhánh mới. Case từ `Khớp` thành `Khác — NG` ghi là **regression**.
+- **Chạy lại:** Màn đã có ma trận từ lần trước (sau khi sửa lỗi) → dùng lại ma trận và script cũ, chạy lại **toàn bộ** một lần. Chỉ đọc lại phần code đã đổi, thêm case cho nhánh mới. Không kiểm kê hay đọc lại từ đầu. Case từ `Khớp` thành `Khác — NG` ghi là **regression**.
 - **Tuỳ chọn:** Figma / ảnh thiết kế màn, phạm vi ưu tiên, tài liệu thiết kế màn.
 - Từ mỗi `{SID}`, tự suy các biến dùng xuyên suốt báo cáo:
   - `{GROUP}`: 4 ký tự đầu viết hoa (vd `DA2010` → `DA20`).
@@ -45,7 +45,7 @@ Không sửa code sản phẩm. Script case và báo cáo đặt trong thư mụ
 - Mỗi kết luận kèm `path:line` và đoạn code trích. Không suy từ tên hàm.
 - Đọc **TRỌN** mỗi file trong danh sách kiểm kê §4 (`§A` và `§B`), từ dòng 1 tới dòng cuối. Không đọc lướt bằng grep.
 - File hệ cũ mã hoá Shift_JIS / CP932 (`.java`, `.html`, `.sql`, JS cũ) → đọc bằng `iconv -f cp932 -t utf-8 <file>` (hoặc Python `encoding="cp932"`). File UTF-8 (vd `conf/message.xml`) đọc bằng UTF-8.
-- `Khớp` chỉ dùng khi case đã **chạy thật trên cả hai hệ**. Mới đọc code thì ghi `Chưa xác minh`.
+- `Khớp` cần **chạy thật trên cả hai hệ**. Ngoại lệ: giá trị tĩnh đọc code là đủ (SQL giống hệt, hằng số, danh sách cột ghi giống nhau) → ghi `Khớp`, Ghi chú `theo code` kèm `path:line` hai phía. Thứ tự lỗi, trạng thái màn và cách hiện message luôn phải chạy.
 - Yaml, tài liệu, comment, unit test và báo cáo parity cũ không phải bằng chứng hành vi.
 - Mọi khác biệt ngoài CR đã duyệt là `Khác — NG`, trừ UI thuần. Không hạ mức thành "quy ước dự án" hay "bug hệ cũ". Thấy bug hệ cũ thì vẫn ghi NG và nêu ở Ghi chú để người dùng quyết định mở CR.
 - Khác biệt có CR đã duyệt (khối `cr:` trong `works/screens/{SID}.yaml` hoặc nguồn CR dự án) → ghi `Khác — CR ({mã CR})`, không ghi `Khác — NG`.
@@ -79,7 +79,7 @@ Liệt kê đủ và ghi tổng số dòng của từng file:
 
 #### A3. Framework (validate ngầm và luồng event)
 
-Trong thư mục framework hệ cũ (vd `dev/decompile/yh/yh/yhFramework/`), đọc để nắm validate tự sinh (bắt buộc, maxlength, định dạng ngày) và cách hiện message:
+Trong thư mục framework hệ cũ (vd `dev/decompile/yh/yh/yhFramework/`), đọc để nắm validate tự sinh (bắt buộc, maxlength, định dạng ngày) và cách hiện message. Phần này giống nhau giữa các màn: đọc một lần, ghi tóm tắt kèm `path:line` vào `{thư mục báo cáo chung}/framework.md` (mặc định `works/parity/framework.md`). Màn sau dùng lại, chỉ đọc file chưa có trong đó:
 
 - `field/`: `Field.java`, `FieldText.java`, `FieldDate.java`, `FieldSelect.java`, `FieldSet.java`, `FieldSetHTML.java`, `FieldHidden.java`, `FieldButton.java` (và các `Field*.java` khác mà `{SID}` khởi tạo).
 - `servlet/AppServlet.java`: dispatch, `ErrorPage`.
@@ -169,19 +169,19 @@ grep -rlE '{SID_REGEX}' java/src template web conf master | grep -v '/{GROUP}/'
 
 ### 5.2 Lập ma trận case (ghi file trước khi chạy)
 
-Mỗi ID có ít nhất một case với mã cố định. Ngoài case đơn, bắt buộc có đủ các nhóm sau:
+Mỗi ID có ít nhất một case. **Một case phủ được nhiều ID thì gộp**, không viết case trùng. Ngoài case đơn, xét đủ các nhóm sau:
 
 | Nhóm | Case cần có |
 |---|---|
-| a. Thứ tự xử lý | Với mỗi event, ghi chuỗi bước của từng hệ (chuẩn hoá, đảo ngày, validate, confirm, khoá form, check nghiệp vụ, ghi, vẽ lại màn). So thứ tự và tạo case làm lộ mỗi chỗ lệch |
-| b. Hai lỗi cùng lúc | Mỗi cặp tầng lỗi và mỗi cặp ô liên quan: lỗi nào hiện, theo thứ tự nào |
-| c. Event × trạng thái | Mỗi event từ mọi trạng thái `S` bấm được: mới mở, sau tìm, 0 dòng, sau lỗi nhập, sau lỗi nghiệp vụ, sau ghi thành công, sau Cancel confirm |
-| d. Chuỗi thao tác | Đổi điều kiện sau khi tìm rồi ghi, bấm lần 2, lỗi → sửa → bấm lại, F5, Back, quay lại từ màn khác |
-| e. Đồng thời | Hai tab cùng ghi một bản ghi; dữ liệu bị đổi hoặc mất giữa lúc tìm và lúc ghi |
-| f. Giá trị biên | Rỗng, space nửa/toàn góc, max, max+1, ký tự toàn góc, ngày sai, ngày ngược, ngày ngoài lịch, 0, số âm, số lẻ cần làm tròn, NULL trong DB, 0/1/nhiều dòng, nhiều trang |
+| a. Thứ tự xử lý | Với mỗi event, ghi chuỗi bước của từng hệ (chuẩn hoá, đảo ngày, validate, confirm, khoá form, check nghiệp vụ, ghi, vẽ lại màn). Tạo case cho mỗi chỗ lệch thứ tự |
+| b. Hai lỗi cùng lúc | Một case cho mỗi cặp **tầng** lỗi kề nhau, và cho các ô có validate liên quan nhau. Không ghép mọi cặp ô |
+| c. Event × trạng thái | Mỗi event ở các trạng thái `S` có thể làm kết quả khác đi. Trạng thái cho cùng kết quả thì lấy một đại diện. Luôn có: sau tìm, sau lỗi nhập, sau lỗi nghiệp vụ, sau ghi thành công |
+| d. Chuỗi thao tác | Đổi điều kiện sau khi tìm rồi ghi, bấm lần 2, lỗi → sửa → bấm lại, F5 / Back khi màn giữ trạng thái |
+| e. Đồng thời | Chỉ cho event ghi DB: hai tab cùng ghi một bản ghi; dữ liệu đổi giữa lúc tìm và lúc ghi |
+| f. Giá trị biên | Theo **loại** ô, không lặp cho từng ô cùng loại và cùng rule: rỗng, max / max+1, toàn góc, ngày sai / ngược, số lẻ cần làm tròn, NULL trong DB, 0 / 1 / nhiều dòng |
 | g. Quyền | Mỗi mức quyền mà code có phân nhánh |
 
-Bỏ tổ hợp nào thì ghi lý do. Không bỏ âm thầm.
+Nhóm không áp dụng cho màn thì ghi một dòng lý do cho cả nhóm.
 
 ### 5.3 Chạy thật cả hai hệ
 
@@ -199,33 +199,33 @@ Bỏ tổ hợp nào thì ghi lý do. Không bỏ âm thầm.
 5. Case ghi DB chạy tuần tự. Chỉ việc đọc file mới giao cho nhiều agent song song.
 6. Hệ nào không chạy được thì nói với người dùng và ghi các case liên quan là `Chưa xác minh`. Không thay chạy thật bằng đọc code.
 
-### 5.4 Tìm chỗ sót
+### 5.4 Tìm chỗ sót — một vòng
 
-1. Giao một agent mới. Chỉ đưa source hai hệ và ma trận case, không đưa kết luận. Yêu cầu: tìm nhánh hoặc tổ hợp chưa có case. Công cụ không có sub-agent thì tự đọc lại từ source, không xem kết luận cũ.
-2. Thêm case, chạy, lặp lại. Dừng khi một vòng không thêm NG nào. Sau 4 vòng vẫn còn NG mới thì dừng và báo phần còn mở.
-3. Chỉ sau đó mới mở danh sách bug cũ của màn (nếu có). Bug nào ma trận không bắt được → bổ sung cả **nhóm** case còn thiếu, không chỉ một case.
+1. Một agent mới đọc source hai hệ và ma trận case, không xem kết luận. Yêu cầu: chỉ ra nhánh hoặc tổ hợp chưa có case. Công cụ không có sub-agent thì tự làm.
+2. Đối chiếu ma trận với danh sách bug cũ của màn (nếu có).
+3. Thêm case còn thiếu theo **nhóm** và chạy. Chỉ làm thêm một vòng khi vòng này ra NG mới. Tối đa 2 vòng, còn NG mới ở vòng 2 thì ghi vào phần chưa kiểm tra.
 
 ### 5.5 Gom nguyên nhân
 
 Gom NG theo nguyên nhân gốc. Với mỗi nguyên nhân, tìm mọi chỗ khác trong màn có cùng mẫu lỗi và thêm case cho chỗ đó.
 
-## 6. Cổng hoàn thành (đo bằng công cụ, không tự khai)
+## 6. Điều kiện hoàn thành
 
-1. **Case:** 100% case trong ma trận đã chạy trên cả hai hệ.
-2. **Coverage nhánh:** đo khi chạy bộ case cho Java và JS hệ cũ, BE và FE hệ mới, bằng công cụ phù hợp (vd JaCoCo, coverage của Chromium, Xdebug/PCOV). Phía nào không đo được thì nói rõ và thay bằng bảng nhánh `B` ↔ mã case. Nhánh chưa chạy: thêm case, hoặc chứng minh không tới được bằng `path:line`.
-3. **Độ nhạy:** trong git worktree riêng, chạy trên cổng riêng, cài lần lượt ít nhất 20 lỗi giả vào hệ mới. Gồm: đổi thứ tự check, đổi maxlength, bỏ khoá ô, đổi header message, đổi làm tròn, bỏ điều kiện SQL, không ẩn bảng sau lỗi. Bộ case phải bắt đủ. Lỗi nào lọt thì bổ sung cả nhóm case. Chỉ xoá worktree do chính lần chạy này tạo.
-4. **Chuỗi ngẫu nhiên:** sinh chuỗi 3–8 thao tác có ghi seed, chạy trên hai hệ rồi diff. Mỗi khác biệt mới thành một case cố định. Đạt khi 200 chuỗi liên tiếp không ra khác biệt mới.
+1. Mọi case trong ma trận đã chạy trên cả hai hệ, hoặc đã có kết luận `theo code` (§3).
+2. Mọi nhánh `B` và `N` có mã case, hoặc có lý do không tới được kèm `path:line`.
+3. Đã xong §5.4.
 
-Đủ cả 4 mục thì ghi **`ĐẠT`**. Thiếu mục nào thì ghi **`CHƯA ĐẠT`** kèm con số còn thiếu. `ĐẠT` nói về độ đầy đủ của lần soát, không có nghĩa là NG = 0. Không viết "đã hết lỗi" hay "khớp 100%".
+Đủ thì ghi **`ĐẠT`**. Thiếu thì ghi **`CHƯA ĐẠT`** kèm danh sách còn thiếu. `ĐẠT` nói về độ đầy đủ của lần soát, không có nghĩa là NG = 0. Không viết "đã hết lỗi" hay "khớp 100%". Đủ điều kiện thì dừng, không tự thêm vòng kiểm tra.
+
+Chỉ làm khi người dùng yêu cầu: đo coverage bằng công cụ, cài lỗi giả để thử bộ case, chạy chuỗi thao tác ngẫu nhiên.
 
 ## 7. Đầu ra
 
 Ghi vào `{thư mục báo cáo}/report.md`, cạnh ma trận, script và JSON kết quả:
 
-1. **Kết quả cổng §6:** `ĐẠT` / `CHƯA ĐẠT`, con số của từng mục, số NG.
-2. **Tóm tắt kiểm kê & §A7:** Danh sách file đã chốt theo §A và §B, kết quả chạy §A7 (khớp / file đọc bổ sung), và các sai lệch giữa `works/screens/{SID}.yaml` với code hệ cũ (nếu phát hiện).
-3. **Độ phủ ID:** Mỗi danh sách `E, B, V, M, Q, S, O, N` có bao nhiêu ID, bao nhiêu đã chạy, ID nào chưa.
-4. **Bảng đối chiếu cho từng `{SID}`**, gồm **mọi** case kể cả `Khớp`, chia rõ 4 mảng ở §2 (`1. Validate BE`, `2. Logic nghiệp vụ BE`, `3. Trạng thái màn hình FE`, `4. Logic nghiệp vụ & validate FE`):
+1. **Kết quả §6:** `ĐẠT` / `CHƯA ĐẠT`, số case, số NG.
+2. **Tóm tắt kiểm kê & §A7:** File đọc bổ sung ngoài §A (nếu có) và sai lệch giữa `works/screens/{SID}.yaml` với code hệ cũ (nếu có).
+3. **Bảng đối chiếu cho từng `{SID}`**, chia 4 mảng ở §2. Bảng này chỉ ghi case **không** `Khớp`. Case `Khớp` nằm trong file ma trận với mã case và kết quả, không chép lại:
 
 | Mã case | Event / thao tác | Hệ cũ (`path:line` + kết quả chạy) | BE mới (`path:line`) | FE mới (`path:line` + kết quả chạy) | Mặt khác nhau (§5.3) | Kết luận | Ghi chú |
 |---|---|---|---|---|---|---|---|
@@ -236,11 +236,16 @@ Giá trị cột **Kết luận** chỉ dùng đúng 1 trong 4 giá trị:
 - `Khác — CR ({mã CR})`
 - `Chưa xác minh`
 
-5. **Danh sách NG theo nguyên nhân gốc:** mã case, bước tái hiện, `path:line` hai phía, file cần sửa, các case có thể bị ảnh hưởng khi sửa.
-6. **`Chưa xác minh` và câu hỏi cần chốt:** gom hết vào một lần, kèm bước chạy thử.
-7. **Dữ liệu DB đã ghi** ở từng hệ.
-8. **Độ phủ đọc (bắt buộc ở cuối báo cáo):** Mỗi file ở §A và §B một dòng, ghi `số dòng đã đọc / tổng số dòng`. Thiếu một file trong danh sách kiểm kê thì báo cáo chưa xong.
+4. **Danh sách NG theo nguyên nhân gốc:** mã case, bước tái hiện, `path:line` hai phía, file cần sửa, các case có thể bị ảnh hưởng khi sửa.
+5. **`Chưa xác minh` và câu hỏi cần chốt:** gom hết vào một lần, kèm bước chạy thử.
+6. **Dữ liệu DB đã ghi** ở từng hệ.
+7. **Độ phủ đọc (bắt buộc ở cuối báo cáo):** Mỗi file ở §A và §B một dòng, ghi `số dòng đã đọc / tổng số dòng`. Thiếu một file trong danh sách kiểm kê thì báo cáo chưa xong.
 
 ## 8. Bước sau (khi người dùng yêu cầu sửa)
 
-Sửa theo nguyên nhân gốc, không theo từng triệu chứng. Sửa hết đợt rồi gọi lại skill này ở chế độ **chạy lại** (§1). Chỉ báo sửa xong khi NG = 0 trên toàn bộ ma trận và đã liệt kê các case `Chưa xác minh`.
+1. Chưa `ĐẠT` thì chưa sửa, trừ khi người dùng chấp nhận phần còn thiếu.
+2. Lập một bảng cho cả đợt: nguyên nhân gốc → file sửa → mã case. Hỏi mọi điểm cần chốt trong một lần.
+3. Sửa theo nguyên nhân gốc. Trong lúc sửa chỉ chạy các case NG và case liên quan.
+4. Sửa hết đợt rồi mới **chạy lại** toàn bộ một lần (§1). Có regression thì sửa rồi chạy lại.
+5. Một nguyên nhân sửa 2 lần vẫn hỏng: dừng vá, viết bảng trạng thái của luồng đó ở hệ cũ rồi mới sửa tiếp.
+6. Xong khi NG = 0 và đã liệt kê các case `Chưa xác minh`.

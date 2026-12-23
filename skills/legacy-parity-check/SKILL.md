@@ -208,6 +208,7 @@ Nhóm không áp dụng cho màn thì ghi một dòng lý do cho cả nhóm.
    - Không chờ cache hết hạn bằng `sleep`. Chạy hệ mới trên instance test riêng, có cache riêng và TTL ngắn cho master (kể cả master của hệ ngoài). Giữ ít nhất một case với TTL thật.
    - Gộp các câu đọc DB của một bước thành một lệnh cho mỗi DB, không mở một tiến trình cho mỗi câu.
    - Case chỉ đọc chạy song song trong giới hạn RAM của máy.
+   - Lượt chạy lại trong lúc sửa: vẫn chạy đủ case ở hệ mới, dùng lại kết quả và ảnh hệ cũ đã lưu. Script chỉ dùng lại khi trùng ngày, dữ liệu DB hệ cũ, bước case và code của bộ chạy. Khác một điểm, thiếu ảnh hoặc lần trước lỗi thì chạy lại hệ cũ cho case đó. Lượt chốt cuối cùng chạy cả hai hệ.
    - In 10 case chậm nhất. Case chạm giới hạn thời gian thì tìm nguyên nhân, không coi là chậm.
 7. Hệ nào không chạy được thì nói với người dùng và ghi các case liên quan là `Chưa xác minh`. Không thay chạy thật bằng đọc code.
 
@@ -257,7 +258,7 @@ Giá trị cột **Kết luận** chỉ dùng đúng 1 trong 4 giá trị:
 
 Script dựng một file HTML nhúng sẵn ảnh từ JSON kết quả, đặt ở thư mục báo cáo UT của dự án (vd `works/ut-report/{GROUP}-parity-{ngày}.html`). Agent không viết HTML bằng tay.
 
-- **Ảnh lấy ngay trong lượt chạy case**, không chạy riêng một lượt để chụp. Chỉ giữ ảnh của: case NG, case CR, case vừa sửa, và một case `Khớp` đối chứng cho mỗi nhóm nguyên nhân. Case khác chỉ có dòng trong bảng.
+- **Ảnh lấy ngay trong lượt chạy case**, không chạy riêng một lượt để chụp. Bật chụp từ lượt điều tra đầu tiên: ảnh hệ cũ dùng lại sau khi sửa, ảnh hệ mới thành ảnh trước khi sửa. Chỉ giữ ảnh của: case NG, case CR, case vừa sửa, và một case `Khớp` đối chứng cho mỗi nhóm nguyên nhân. Case khác chỉ có dòng trong bảng.
 - **Mỗi case:** thao tác bằng ngôn ngữ của người dùng, ảnh hệ cũ | hệ mới, message gốc kèm bản dịch, dữ liệu DB đã ghi, mặt khác nhau, kết luận, mã CR. Case vừa sửa có thêm ảnh trước khi sửa, lấy từ lần chạy trước.
 - **Đầu trang:** kết quả §6, số case theo kết luận, bộ lọc theo màn và kết luận. `NG mới` tách khỏi `NG đã biết`. Bấm ảnh để phóng to.
 - **`alert()` / `confirm()` gốc của trình duyệt** không có trong ảnh Playwright: chụp cửa sổ bằng công cụ của hệ điều hành cho riêng các case này. Không chụp được thì ghi "popup, chỉ có chữ".
@@ -268,7 +269,7 @@ Script dựng một file HTML nhúng sẵn ảnh từ JSON kết quả, đặt �
 1. Chưa `ĐẠT` thì chưa sửa, trừ khi người dùng chấp nhận phần còn thiếu.
 2. Lập một bảng cho cả đợt: nguyên nhân gốc → file sửa → mã case. Hỏi mọi điểm cần chốt trong một lần.
 3. Sửa theo nguyên nhân gốc, sửa hết đợt rồi mới chạy.
-4. **Chạy lại luôn là toàn bộ ma trận** (§1), không chạy riêng nhóm vừa sửa để kết luận. Có regression thì sửa rồi chạy lại toàn bộ.
+4. **Chạy lại luôn là toàn bộ ma trận** (§1), không chạy riêng nhóm vừa sửa để kết luận. Hệ cũ được dùng lại kết quả đã lưu theo §5.3 mục 6. Có regression thì sửa rồi chạy lại toàn bộ.
 5. Một nguyên nhân sửa 2 lần vẫn hỏng: dừng vá, viết bảng trạng thái của luồng đó ở hệ cũ rồi mới sửa tiếp.
 6. Xong khi NG = 0 và đã liệt kê các case `Chưa xác minh`.
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.57.0
+
+- **`skills/legacy-parity-check/SKILL.md`:** Take screenshots from the first investigation run, so legacy and before-fix images are ready when fixing. Reruns while fixing still cover every case on the new system but reuse saved legacy results and images when the day, legacy data, case steps, and runner code are unchanged. The final run covers both systems.
+- Version `1.57.0` synced across `package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.devin-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `README.md`, and `CODEMAP.md`.
+
 ## 1.56.0
 
 - **Gate no longer reads Python, JavaScript, Perl, or Ruby source as shell commands (`scripts/bash_target.py`):** `rows[n]+=dt/60` in a heredoc or a script file was taken for a script run at a built path. Writes in such source are still gated.

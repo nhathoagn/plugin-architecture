@@ -1,6 +1,6 @@
 # fe-kit
 
-![version](https://img.shields.io/badge/version-1.55.0-blue)
+![version](https://img.shields.io/badge/version-1.56.0-blue)
 ![hosts](https://img.shields.io/badge/hosts-Claude%20Code%20%7C%20Devin%20%7C%20omp-6e56cf)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
@@ -47,7 +47,7 @@ Nhãn người dùng gõ trong yêu cầu vẫn được tính. Payload không c
 **Kiến trúc không có chủ.** Mỗi lần sửa file nguồn phải ghi `Runtime owner:` — component,
 hook, hay module nào thật sự giữ state và business rule. Không có nhãn, không có edit.
 Gate chỉ chặn code sản phẩm: file trong git repo, khớp `scope` của `.fe-kit/config.yaml`
-gần file nhất (chưa khai `scope` thì mọi file code), không khớp `exclude`. Monorepo đặt config
+gần file nhất (chưa khai `scope` thì mọi file code), không khớp `exclude`, không nằm trong `works/parity/`. Monorepo đặt config
 riêng trong từng package; glob tính từ thư mục chứa config đó. Gate đọc config và danh sách
 file từ commit `HEAD`, không đọc file trên đĩa: sửa `scope`/`exclude` chỉ có hiệu lực sau khi commit.
 Đường dẫn được giải qua junction/symlink; một repo con tạo bên trong dự án không tắt được gate,
@@ -126,6 +126,8 @@ và hệ mới (`§B`), đọc trọn từng file từ đầu đến cuối thay
 
 Lập ma trận case cố định, chạy thật cả hai hệ bằng script tự diff, rồi tìm chỗ sót một vòng.
 Coverage bằng công cụ, lỗi giả và chuỗi thao tác ngẫu nhiên chỉ làm khi được yêu cầu.
+Lần chạy sau dùng lại `inventory.json`, `cr.json`, `decisions.json` và chỉ đọc lại file đã đổi.
+Báo cáo HTML nhúng ảnh hệ cũ | hệ mới của case NG, CR, vừa sửa và case đối chứng.
 
 Ra báo cáo đối chiếu theo 4 mảng (validate BE, nghiệp vụ BE, trạng thái màn hình FE, validate
 & nghiệp vụ FE) với 4 kết luận `Khớp` / `Khác — NG` / `Khác — CR ({mã CR})` / `Chưa xác minh`,

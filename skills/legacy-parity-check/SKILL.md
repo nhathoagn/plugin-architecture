@@ -17,11 +17,13 @@ Mục tiêu: tìm hết khác biệt trong **một đợt**. Gặp lỗi thì gh
    - Thư mục BE mới (vd `tvmk_api/`) và thư mục FE mới (vd `tvmk_admin/`).
    - Nơi lưu spec, CR, thiết kế, hướng dẫn so SQL (vd `works/screens/{SID}.yaml`, `works/design/{SID}.md`, `docs/sql-parity.md`).
    - Host/môi trường staging/prod bị cấm gửi request và cổng chạy thử local của hệ cũ / hệ mới (vd `:8080` và `:5173`).
+3. **Chốt CR trước khi lập ma trận.** Tra nguồn CR chuẩn theo rule dự án (vd tài liệu dự án qua MCP) rồi tới khối `cr:` trong yaml. Ghi mã CR, nội dung, nguồn vào `cr.json`. Hai nguồn lệch nhau thì gom lại hỏi người dùng một lần.
+4. **Kiểm tra môi trường trước khi đọc code.** Hai hệ mở được và đăng nhập được, DB của cả hai là local, không phiên nào khác đang ghi cùng thư mục báo cáo hoặc cùng dữ liệu test. Không đạt thì báo người dùng ngay, không thay chạy thật bằng đọc code.
 
 ## 1. Đầu vào và chuẩn hoá biến
 
 - **Bắt buộc:** Một hoặc nhiều mã màn hình `{SID}` (vd `DA2010` hoặc `DA2010, DA2020, DA2030`).
-- **Chạy lại:** Màn đã có ma trận từ lần trước (sau khi sửa lỗi) → dùng lại ma trận và script cũ, chạy lại **toàn bộ** một lần. Chỉ đọc lại phần code đã đổi, thêm case cho nhánh mới. Không kiểm kê hay đọc lại từ đầu. Case từ `Khớp` thành `Khác — NG` ghi là **regression**.
+- **Chạy lại:** Màn đã có ma trận từ lần trước (sau khi sửa lỗi) → dùng lại ma trận và script cũ, chạy lại **toàn bộ** một lần. Chỉ đọc lại trọn các file có hash khác `inventory.json` (§5.1), thêm case cho nhánh mới. Không kiểm kê hay đọc lại từ đầu. Case từ `Khớp` thành `Khác — NG` ghi là **regression**.
 - **Tuỳ chọn:** Figma / ảnh thiết kế màn, phạm vi ưu tiên, tài liệu thiết kế màn.
 - Từ mỗi `{SID}`, tự suy các biến dùng xuyên suốt báo cáo:
   - `{GROUP}`: 4 ký tự đầu viết hoa (vd `DA2010` → `DA20`).
@@ -48,6 +50,7 @@ Không sửa code sản phẩm. Script case và báo cáo đặt trong thư mụ
 - `Khớp` cần **chạy thật trên cả hai hệ**. Ngoại lệ: giá trị tĩnh đọc code là đủ (SQL giống hệt, hằng số, danh sách cột ghi giống nhau) → ghi `Khớp`, Ghi chú `theo code` kèm `path:line` hai phía. Thứ tự lỗi, trạng thái màn và cách hiện message luôn phải chạy.
 - Yaml, tài liệu, comment, unit test và báo cáo parity cũ không phải bằng chứng hành vi.
 - Mọi khác biệt ngoài CR đã duyệt là `Khác — NG`, trừ UI thuần. Không hạ mức thành "quy ước dự án" hay "bug hệ cũ". Thấy bug hệ cũ thì vẫn ghi NG và nêu ở Ghi chú để người dùng quyết định mở CR.
+- Nhóm NG người dùng đã quyết định thì ghi vào `decisions.json` (`sửa` / `giữ` / `chờ`, ngày, lý do). Lần chạy sau đọc file này và không hỏi lại. NG vẫn được đếm là NG, báo cáo tách `NG mới` và `NG đã biết`.
 - Khác biệt có CR đã duyệt (khối `cr:` trong `works/screens/{SID}.yaml` hoặc nguồn CR dự án) → ghi `Khác — CR ({mã CR})`, không ghi `Khác — NG`.
 - Logic theo hệ cũ (trừ khi có CR đã duyệt). Nhãn, bố cục, chữ trên nút theo thiết kế/Figma hoặc CR đổi nhãn đã duyệt (vd `CR-label-unify`, `CR-half-width-kana`) — không đánh `NG` oan cho khác biệt nhãn do Figma/CR.
 - Hành vi do JS framework hệ cũ (`yh.yhFramework.ui.*`, lịch `FieldDate`, `SelectorOpener`, popup widget...) không có trong source hệ cũ hoặc phụ thuộc dữ liệu thật → phải chạy thật trên cả hai hệ (§5.3). Chỉ khi không chạy được mới ghi `Chưa xác minh` kèm lý do và bước chạy thử. Không đoán.
@@ -167,6 +170,9 @@ grep -rlE '{SID_REGEX}' java/src template web conf master | grep -v '/{GROUP}/'
 | `O` | Mọi đầu ra: CSV, in, batch, định dạng ngày và số, encoding, ký tự xuống dòng |
 | `N` | Nhánh, validate, message có ở hệ **mới** mà hệ cũ không có |
 
+4. Ghi `inventory.json`: mỗi file đã đọc một mục gồm đường dẫn, SHA-256, số dòng, các ID lấy từ file đó. Lần chạy lại dùng file này để biết phần nào cần đọc lại.
+5. Agent con chỉ nhận file chưa có trong `inventory.json` hoặc đã đổi hash. Agent trả về ID kèm `path:line`, không trả nguyên code.
+
 ### 5.2 Lập ma trận case (ghi file trước khi chạy)
 
 Mỗi ID có ít nhất một case. **Một case phủ được nhiều ID thì gộp**, không viết case trùng. Ngoài case đơn, xét đủ các nhóm sau:
@@ -197,7 +203,13 @@ Nhóm không áp dụng cho màn thì ghi một dòng lý do cho cả nhóm.
    7. điều hướng, popup, file xuất
 4. Diff chỉ bỏ qua khác biệt có trong danh sách loại trừ. Mỗi mục loại trừ ghi mã CR hoặc "UI thuần" kèm lý do.
 5. Case ghi DB chạy tuần tự. Chỉ việc đọc file mới giao cho nhiều agent song song.
-6. Hệ nào không chạy được thì nói với người dùng và ghi các case liên quan là `Chưa xác minh`. Không thay chạy thật bằng đọc code.
+6. Giữ thời gian chạy ngắn mà không bỏ case:
+   - Chạy nền bằng một lệnh, log ghi ra file. Chỉ đọc dòng tổng, case khác nhau và case đổi kết quả so với lần trước.
+   - Không chờ cache hết hạn bằng `sleep`. Chạy hệ mới trên instance test riêng, có cache riêng và TTL ngắn cho master (kể cả master của hệ ngoài). Giữ ít nhất một case với TTL thật.
+   - Gộp các câu đọc DB của một bước thành một lệnh cho mỗi DB, không mở một tiến trình cho mỗi câu.
+   - Case chỉ đọc chạy song song trong giới hạn RAM của máy.
+   - In 10 case chậm nhất. Case chạm giới hạn thời gian thì tìm nguyên nhân, không coi là chậm.
+7. Hệ nào không chạy được thì nói với người dùng và ghi các case liên quan là `Chưa xác minh`. Không thay chạy thật bằng đọc code.
 
 ### 5.4 Tìm chỗ sót — một vòng
 
@@ -241,11 +253,28 @@ Giá trị cột **Kết luận** chỉ dùng đúng 1 trong 4 giá trị:
 6. **Dữ liệu DB đã ghi** ở từng hệ.
 7. **Độ phủ đọc (bắt buộc ở cuối báo cáo):** Mỗi file ở §A và §B một dòng, ghi `số dòng đã đọc / tổng số dòng`. Thiếu một file trong danh sách kiểm kê thì báo cáo chưa xong.
 
+### 7.1 Báo cáo HTML kèm ảnh
+
+Script dựng một file HTML nhúng sẵn ảnh từ JSON kết quả, đặt ở thư mục báo cáo UT của dự án (vd `works/ut-report/{GROUP}-parity-{ngày}.html`). Agent không viết HTML bằng tay.
+
+- **Ảnh lấy ngay trong lượt chạy case**, không chạy riêng một lượt để chụp. Chỉ giữ ảnh của: case NG, case CR, case vừa sửa, và một case `Khớp` đối chứng cho mỗi nhóm nguyên nhân. Case khác chỉ có dòng trong bảng.
+- **Mỗi case:** thao tác bằng ngôn ngữ của người dùng, ảnh hệ cũ | hệ mới, message gốc kèm bản dịch, dữ liệu DB đã ghi, mặt khác nhau, kết luận, mã CR. Case vừa sửa có thêm ảnh trước khi sửa, lấy từ lần chạy trước.
+- **Đầu trang:** kết quả §6, số case theo kết luận, bộ lọc theo màn và kết luận. `NG mới` tách khỏi `NG đã biết`. Bấm ảnh để phóng to.
+- **`alert()` / `confirm()` gốc của trình duyệt** không có trong ảnh Playwright: chụp cửa sổ bằng công cụ của hệ điều hành cho riêng các case này. Không chụp được thì ghi "popup, chỉ có chữ".
+- **Script báo lỗi** khi thiếu ảnh, ảnh hỏng, message chưa dịch, hoặc số case lệch với JSON. Agent chỉ mở xem ảnh của case NG và case vừa sửa.
+
 ## 8. Bước sau (khi người dùng yêu cầu sửa)
 
 1. Chưa `ĐẠT` thì chưa sửa, trừ khi người dùng chấp nhận phần còn thiếu.
 2. Lập một bảng cho cả đợt: nguyên nhân gốc → file sửa → mã case. Hỏi mọi điểm cần chốt trong một lần.
-3. Sửa theo nguyên nhân gốc. Trong lúc sửa chỉ chạy các case NG và case liên quan.
-4. Sửa hết đợt rồi mới **chạy lại** toàn bộ một lần (§1). Có regression thì sửa rồi chạy lại.
+3. Sửa theo nguyên nhân gốc, sửa hết đợt rồi mới chạy.
+4. **Chạy lại luôn là toàn bộ ma trận** (§1), không chạy riêng nhóm vừa sửa để kết luận. Có regression thì sửa rồi chạy lại toàn bộ.
 5. Một nguyên nhân sửa 2 lần vẫn hỏng: dừng vá, viết bảng trạng thái của luồng đó ở hệ cũ rồi mới sửa tiếp.
 6. Xong khi NG = 0 và đã liệt kê các case `Chưa xác minh`.
+
+## 9. Nhiều màn, nhiều module
+
+- Bộ chạy, so kết quả, chụp ảnh, dựng báo cáo dùng chung giữa các nhóm màn. Có sẵn ở nhóm khác thì dùng lại hoặc tách phần chung ra, không chép.
+- Phần riêng của mỗi nhóm nằm trong cấu hình và file case: danh sách màn, URL, bảng và khoá để lưu / trả dữ liệu, nút, ô nhập, tài khoản test, bảng dịch message.
+- Màn có batch, CSV, in: đọc luồng xuất của hệ cũ trước. Luồng đó có thể xoá dữ liệu, khi đó chỉ chạy trên DB mà rule dự án cho phép.
+- Việc dài thì chia phiên: khảo sát, chạy, sửa, báo cáo. Cuối mỗi phần ghi `HANDOFF.md` trong thư mục báo cáo.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.56.0
+
+- **Gate no longer reads Python, JavaScript, Perl, or Ruby source as shell commands (`scripts/bash_target.py`):** `rows[n]+=dt/60` in a heredoc or a script file was taken for a script run at a built path. Writes in such source are still gated.
+- **`works/parity/**` is test tooling, not product code (`scripts/project_config.py`, `scripts/bash_target.py`):** editing or running a parity case script needs no labels and does not use the 2-file budget.
+- **`skills/legacy-parity-check/SKILL.md`:** Settle CRs and check the environment before the matrix, keep `inventory.json` and `decisions.json` between runs, always rerun the full matrix after a fix batch, shorten runs without dropping cases, and build an HTML report with screenshots for NG, CR, fixed, and control cases.
+- Version `1.56.0` synced across `package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.devin-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `README.md`, and `CODEMAP.md`.
+
 ## 1.55.0
 
 - **New `skills/learn-screen/`:** Teach a newcomer one screen or module and rehearse the handoff. `scripts/flow_scan.py` counts the required flows from code through a per-project TOML profile, so the writer cannot choose how many flows exist. `scripts/coverage.py` rejects a document with a missing flow, a citation of a line that does not exist, a trap without evidence, or a source that changed since it was written.

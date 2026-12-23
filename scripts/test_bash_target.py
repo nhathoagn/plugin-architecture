@@ -367,6 +367,54 @@ class WriteCommands(WriteTargetCase):
         self.assertGated("/tmp/definitely_missing_gate_probe.sh")
 
 
+class NonShellSource(WriteTargetCase):
+    """Python and JavaScript source is not a list of shell commands."""
+
+    def test_division_in_a_run_python_script_runs_nothing(self):
+        script = self.write_script("measure.py", "total = 0\ntotal+=5/60\nprint(total)\n")
+        self.assertEqual("", self.w('python "%s"' % script))
+
+    def test_division_in_a_python_heredoc_runs_nothing(self):
+        self.assertEqual("", self.w("python - <<'E'\nrows[n]+=dt/60\nprint(rows)\nE"))
+
+    def test_division_in_a_script_saved_then_run(self):
+        command = "cat > %s <<'E'\nrows[n]+=dt/60\nE\npython %s" % (("measure.py",) * 2)
+        self.assertEqual("", self.w(command, self.tmp))
+
+    def test_assignment_to_source_in_javascript_is_not_the_source_builtin(self):
+        self.assertEqual("", self.w("node - <<'E'\nsource = rows\nE"))
+
+    def test_python_heredoc_that_writes_product_code_is_still_gated(self):
+        self.assertTrue(self.w("python - <<'E'\nopen('src/a.tsx', 'w').write('x')\nE"))
+
+    def test_python_heredoc_that_writes_a_built_path_is_still_gated(self):
+        self.assertTrue(self.w("python - <<'E'\nopen(name + '.tsx', 'w').write('x')\nE"))
+
+    def test_shell_heredoc_still_runs_its_commands(self):
+        self.assertTrue(self.w("bash <<'E'\nsed -i s/x/y/ src/a.tsx\nE"))
+
+    def test_command_after_a_python_heredoc_is_still_gated(self):
+        self.assertTrue(self.w("python - <<'E'\nx = 1/2\nE\nsed -i s/x/y/ src/a.tsx"))
+
+    def test_shell_script_saved_by_a_heredoc_is_still_gated(self):
+        self.assertTrue(self.w("cat > fix.sh <<'E'\nsed -i s/x/y/ src/a.tsx\nE\nbash fix.sh"))
+
+
+class ParityTools(WriteTargetCase):
+    def test_write_under_works_parity_is_not_product_code(self):
+        self.assertEqual("", self.w("echo x > works/parity/FA10/cases.mjs"))
+
+    def test_running_a_parity_script_that_writes_results(self):
+        folder = os.path.join(self.root, "works", "parity", "FA10")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "run.mjs"), "w") as handle:
+            handle.write("writeFileSync(new URL(`./out/${name}.json`, import.meta.url), text);\n")
+        self.assertEqual("", self.w("cd works/parity/FA10 && node run.mjs"))
+
+    def test_product_write_next_to_a_parity_write_is_still_gated(self):
+        self.assertTrue(self.w("echo x > works/parity/FA10/cases.mjs; echo x > src/a.tsx"))
+
+
 class HelperFunctions(WriteTargetCase):
     def test_dir_at_without_cd_is_cwd(self):
         self.assertEqual(("", True), bash_target.dir_at("echo x > a", 12))

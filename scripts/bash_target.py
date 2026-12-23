@@ -40,6 +40,8 @@ BASH_SCRIPT_RUN_RE = re.compile(
     r"(?:-[\w-]+\s+)*['\"]?([^\s;&|'\"]+\.(?:m?js|cjs|ts|py|sh|pl|rb))",
     re.I,
 )
+CODE_FILE_RE = re.compile(r"\.(?:[cm]?[jt]s|py|pl|rb)$", re.I)
+CODE_INTERPRETER_RE = re.compile(r"^(?:node|python[\d.]*|py|deno|bun|tsx|ts-node|perl|ruby)(?:\.exe)?$", re.I)
 BASH_CD_RE = re.compile(r"(?:^|[;&|\n]\s*)cd\s+['\"]?([^\s;&|'\"]+)")
 ASSIGN_TOKEN_RE = re.compile(r"^[A-Za-z_]\w*=")
 SHELL_KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "for", "in", "time",
@@ -48,7 +50,7 @@ SCRIPT_MAX_BYTES = 200_000
 COMMAND_MAX_BYTES = 200_000
 # A test script writes fixtures, not product source. Its writes are not a frontend edit.
 TEST_SCRIPT_RE = re.compile(
-    r"(?:^|[\\/])(?:tests?|__tests__|specs?)[\\/]|(?:^|[\\/])test_[^\\/]*\.py$|\.(?:test|spec)\.[cm]?[jt]sx?$",
+    r"(?:^|[\\/])(?:tests?|__tests__|specs?|works[\\/]parity)[\\/]|(?:^|[\\/])test_[^\\/]*\.py$|\.(?:test|spec)\.[cm]?[jt]sx?$",
     re.I,
 )
 # The path argument of each write call in a script. Only that argument is a target, so a script that
@@ -139,6 +141,34 @@ def strip_data_heredocs(text):
             return text
         delimiter = match.group(2)
     return "\n".join(kept)
+
+def code_heredoc_ranges(text):
+    """(start, end) of each quoted heredoc body that Python, JavaScript, Perl or Ruby reads, or that
+    cat or tee saves to such a file. A shell runs nothing in it."""
+    ranges = []
+    pos = 0
+    delimiter = None
+    body = 0
+    for line in text.split("\n"):
+        if delimiter is not None:
+            if line.strip() == delimiter:
+                ranges.append((body, pos))
+                delimiter = None
+        else:
+            masked = mask_quotes(line, quoted_ranges(line))
+            start = HEREDOC_START_RE.search(masked)
+            match = HEREDOC_RE.match(line, start.start()) if start else None
+            if match and match.group(1) and masked.count("<<") == 1:
+                tokens = tokenize_chunk(re.split(r"[;&|]+", line[:start.start()])[-1])
+                index = command_index(tokens)
+                name = os.path.basename(tokens[index]) if index < len(tokens) else ""
+                saved = re.search(r">\s*['\"]?([^\s'\"<>;&|]+)", line)
+                if CODE_INTERPRETER_RE.match(name) or (
+                        name in DATA_SINK_COMMANDS and saved and CODE_FILE_RE.search(saved.group(1))):
+                    delimiter = match.group(2)
+                    body = pos + len(line) + 1
+        pos += len(line) + 1
+    return ranges
 
 def reassigned(command, name):
     """True when the command also sets `name` in a way the assignment pattern does not read."""
@@ -832,7 +862,7 @@ def script_targets(path, base, cwd, depth):
     if depth >= MAX_DEPTH:
         return ["(runs a script: %s).ts" % path]
     text = blob.decode("utf-8", "ignore")
-    found = write_targets_in(text, cwd, run_dir=base, depth=depth + 1)
+    found = write_targets_in(text, cwd, run_dir=base, depth=depth + 1, shell=not CODE_FILE_RE.search(candidate))
     return found if found else ["(runs a script: %s).ts" % path]
 
 
@@ -864,7 +894,10 @@ def command_targets(text, base_at, cwd, depth):
     targets = []
     dynamic = False
     hits = []
+    code = code_heredoc_ranges(text)
     for tokens, start in shell_segments(text):
+        if inside(code, start):
+            continue
         index = command_index(tokens)
         if index >= len(tokens):
             continue
@@ -953,7 +986,7 @@ def dynamic_target(text, base_at, cwd):
         return "(script writes a path built at run time).ts"
     return "(script writes a path built at run time).ts"
 
-def write_targets_in(text, cwd, run_dir=None, depth=0):
+def write_targets_in(text, cwd, run_dir=None, depth=0, shell=True):
     if run_dir is None:
         text = strip_data_heredocs(text)
     # A script that changes its own folder makes every relative path in it unknown.
@@ -970,7 +1003,7 @@ def write_targets_in(text, cwd, run_dir=None, depth=0):
         if token:
             targets.append((token, match.start()))
     targets += tee_targets(text, masked)
-    commands, command_dynamic, hits = command_targets(text, base_at, cwd, depth)
+    commands, command_dynamic, hits = command_targets(text, base_at, cwd, depth) if shell else ([], False, [])
     calls, call_dynamic = write_call_targets(text, ranges)
     targets += commands + calls
     dynamic = command_dynamic or call_dynamic
@@ -991,8 +1024,8 @@ def write_targets_in(text, cwd, run_dir=None, depth=0):
     if not found and dynamic:
         add("(script that writes through a new link).ts" if links else dynamic_target(text, base_at, cwd))
     if depth < MAX_DEPTH:
-        for source, source_dir in script_sources(text, cwd, run_dir):
-            for hit in write_targets_in(source, cwd, run_dir=source_dir, depth=depth + 1):
+        for source, source_dir, source_shell in script_sources(text, cwd, run_dir):
+            for hit in write_targets_in(source, cwd, run_dir=source_dir, depth=depth + 1, shell=source_shell):
                 add(hit)
     return found
 
@@ -1001,7 +1034,7 @@ def write_target_in(text, cwd, run_dir=None, depth=0):
     return found[0] if found else ""
 
 def script_sources(command, cwd, run_dir=None):
-    # (text, run folder) of each script file the command runs, read from disk when it exists.
+    # (text, run folder, is shell) of each script file the command runs, read from disk when it exists.
     sources = []
     for match in BASH_SCRIPT_RUN_RE.finditer(command):
         base = run_dir if run_dir is not None else dir_at(command, match.start())
@@ -1012,7 +1045,7 @@ def script_sources(command, cwd, run_dir=None):
         try:
             if os.path.isfile(candidate) and os.path.getsize(candidate) <= SCRIPT_MAX_BYTES:
                 with open(candidate, encoding="utf-8", errors="ignore") as handle:
-                    sources.append((handle.read(), base))
+                    sources.append((handle.read(), base, not CODE_FILE_RE.search(candidate)))
         except OSError:
             continue
     return sources

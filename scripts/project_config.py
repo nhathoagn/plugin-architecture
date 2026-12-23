@@ -28,8 +28,8 @@ FEATURE_SPEC_MODES = ("auto", "off")
 PRESET_FILES = {"review": ["review.md"], "author": ["design.md"], "all": ["design.md", "review.md"]}
 RULE_NAMES = ("AGENTS.md", "CLAUDE.md")
 MODES = ("review", "author", "all")
-# fe-kit's own review records are not code to review.
-ALWAYS_EXCLUDE = (".fe-kit/reviews/**",)
+# fe-kit's own review records and the parity test tools are not product code.
+ALWAYS_EXCLUDE = (".fe-kit/reviews/**", "works/parity/**")
 
 
 class ConfigError(ValueError):

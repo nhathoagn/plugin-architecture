@@ -5,7 +5,7 @@ File map của plugin fe-kit. Mỗi node một trách nhiệm. Đọc từ trên
 ```text
 plugin-architecture
 ├── .claude-plugin/
-│   ├── plugin.json          manifest: tên fe-kit, version 1.54.0
+│   ├── plugin.json          manifest: tên fe-kit, version 1.55.0
 │   └── marketplace.json     khai báo marketplace để /plugin install fe-kit@fe-kit
 ├── .devin-plugin/
 │   ├── plugin.json          manifest Devin (Devin ưu tiên .devin-plugin/ trước .claude-plugin/)
@@ -79,6 +79,11 @@ plugin-architecture
 │   │   └── SKILL.md         trước khi code màn viết lại: bảng hành vi, bảng bẫy BE/SQL/FE, tự soát ngắn
 │   ├── legacy-parity-check/
 │   │   └── SKILL.md         soát khác biệt hệ cũ ↔ hệ mới theo {SID}: ma trận case, chạy thật hai hệ, không sửa code
+│   ├── learn-screen/
+│   │   ├── SKILL.md         dạy người mới hiểu một màn: đếm flow từ code, tài liệu, giải thích, hỏi đáp, kịch bản
+│   │   ├── scripts/         flow_scan.py quét và đếm flow theo hồ sơ; coverage.py so tài liệu với kết quả quét
+│   │   ├── references/profile.md  cách viết hồ sơ cho một dự án
+│   │   └── examples/rest-python.toml  hồ sơ mẫu, cũng là hồ sơ của test
 │   ├── ui-image-check/
 │   │   └── SKILL.md         so sánh ảnh mockup với code, không sửa code
 │   ├── bug-report/

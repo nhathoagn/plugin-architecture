@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.55.0
+
+- **New `skills/learn-screen/`:** Teach a newcomer one screen or module and rehearse the handoff. `scripts/flow_scan.py` counts the required flows from code through a per-project TOML profile, so the writer cannot choose how many flows exist. `scripts/coverage.py` rejects a document with a missing flow, a citation of a line that does not exist, a trap without evidence, or a source that changed since it was written.
+- Project profiles live in `~/Documents/learn-screen/profiles/`, outside the plugin. `examples/rest-python.toml` is the template.
+- New gate `scripts/test_learn_screen.py` in `bun run gates`.
+- Version `1.55.0` synced across `package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.devin-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `README.md`, and `CODEMAP.md`.
+
 ## 1.54.0
 
 - **New `skills/legacy-code-guard/SKILL.md`:** Prevent legacy drift while writing new code on a rewritten screen: a per-event behavior table before coding, 36 traps for BE, SQL Server → PostgreSQL, and FE taken from past parity fixes, and a short self-check (7 searches, 8 cases) sized to the change. Four checks (CR, shared rule, in-flight MR, outdated design) come before any parity fix.

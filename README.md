@@ -1,6 +1,6 @@
 # fe-kit
 
-![version](https://img.shields.io/badge/version-1.54.0-blue)
+![version](https://img.shields.io/badge/version-1.55.0-blue)
 ![hosts](https://img.shields.io/badge/hosts-Claude%20Code%20%7C%20Devin%20%7C%20omp-6e56cf)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
@@ -131,6 +131,18 @@ Ra báo cáo đối chiếu theo 4 mảng (validate BE, nghiệp vụ BE, trạn
 & nghiệp vụ FE) với 4 kết luận `Khớp` / `Khác — NG` / `Khác — CR ({mã CR})` / `Chưa xác minh`,
 kèm kết quả `ĐẠT` / `CHƯA ĐẠT` và bảng **Độ phủ đọc**. Gọi lại sau khi sửa để chạy lại
 toàn bộ ma trận. Skill này **không sửa code**; case ghi dữ liệu chỉ chạy trên DB local.
+
+## Tìm hiểu một màn và bàn giao lại
+
+Skill `learn-screen`. Đầu vào: mã màn hoặc tên module, dự án bất kỳ. Script đếm mọi flow từ code
+(mỗi lối vào là một flow), rồi skill viết tài liệu, bàn giao mẫu, giải thích kèm câu hỏi có đáp án,
+hỏi đáp và viết kịch bản nói 2 phút.
+
+Cổng `--check` chặn tài liệu thiếu flow, trích dẫn dòng không có thật, mục Bẫy không có bằng chứng,
+và tài liệu đã cũ so với code. Cổng không biết câu giải thích có đúng hay không, nên skill còn
+bước chạy thật. Mỗi dự án cần một hồ sơ TOML ở `~/Documents/learn-screen/profiles/`, viết theo
+[`references/profile.md`](skills/learn-screen/references/profile.md). Cần Python 3.11 trở lên.
+Skill này **không sửa code**.
 
 ## Báo cáo UT
 
@@ -365,6 +377,7 @@ skills/fe-kit/           SKILL.md, 10 playbook, references, evals
 skills/convergence-gate/ cổng đóng vòng cuối: post-merge check, CSS/variant sweep, real-data gate, 6-criteria matrix
 skills/legacy-code-guard/  tránh lỗi lệch hệ cũ khi code mới: bảng hành vi, bảng bẫy, tự soát ngắn
 skills/legacy-parity-check/  soát khác biệt hệ cũ ↔ hệ mới theo {SID}
+skills/learn-screen/     dạy người mới hiểu một màn: đếm flow từ code, tài liệu có cổng độ phủ, hỏi đáp
 skills/ui-image-check/   so ảnh với code
 skills/ut-report/        báo cáo UT + build_report.py
 skills/refactor-depth-options/  liệt kê độ sâu refactor trước khi sửa
@@ -385,6 +398,7 @@ CODEMAP.md               bản đồ code: module nào gọi module nào
 | [`skills/fe-kit/references/`](skills/fe-kit/references/) | Ownership, reuse, performance, audit, checklist F1–F26 |
 | [`skills/legacy-code-guard/SKILL.md`](skills/legacy-code-guard/SKILL.md) | Bảng hành vi, bảng bẫy và tự soát khi code mới cho màn viết lại |
 | [`skills/legacy-parity-check/SKILL.md`](skills/legacy-parity-check/SKILL.md) | Quy trình soát khác biệt hệ cũ ↔ hệ mới theo mã màn `{SID}` |
+| [`skills/learn-screen/SKILL.md`](skills/learn-screen/SKILL.md) | Quy trình tìm hiểu, bàn giao và hỏi đáp một màn |
 | [`skills/refactor-depth-options/SKILL.md`](skills/refactor-depth-options/SKILL.md) | Ladder độ sâu refactor + khi nào phải hỏi |
 | [`skills/bug-report/SKILL.md`](skills/bug-report/SKILL.md) | Mẫu Subject, Description, Verify của ticket bug |
 | [`skills/feature-spec/SKILL.md`](skills/feature-spec/SKILL.md) | Mẫu tài liệu `[FEAT]` 8 mục tự gen sau khi hoàn thành feature |

@@ -1,0 +1,43 @@
+name = "rest-python"
+title = "REST API Python: route và job"
+detect = ["app/orders"]
+guide = "Mỗi module là một thư mục trong app/."
+
+[unit]
+pattern = '[a-z_]+'
+
+[[source]]
+name = "py"
+glob = ["app/{unit}/*.py"]
+line_comment = "#"
+
+[[flow]]
+find = '@router\.(\w+)\("([^"]+)"'
+code = "API:{1} {2}"
+
+[[flow]]
+find = '@celery\.task\(name="([^"]+)"'
+code = "JOB:{1}"
+
+[[point]]
+kind = "Lỗi"
+find = 'HTTPException\(\d+, "(\w+)"'
+key = "{1}@{at}"
+cite = true
+
+[[point]]
+kind = "Ghi DB"
+find = 'db\.(?:commit|execute)\('
+key = "{at}"
+cite = true
+
+[[point]]
+kind = "Hàm"
+find = '^def (\w+)\('
+key = "{1}()"
+
+[callers]
+roots = ["app"]
+extensions = [".py"]
+find = 'app\.{unit}\b'
+owner = '(?<=app/)\w+(?=/)'

@@ -1,6 +1,6 @@
 # fe-kit
 
-![version](https://img.shields.io/badge/version-1.57.0-blue)
+![version](https://img.shields.io/badge/version-1.58.0-blue)
 ![hosts](https://img.shields.io/badge/hosts-Claude%20Code%20%7C%20Devin%20%7C%20omp-6e56cf)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
@@ -124,15 +124,18 @@ Skill `legacy-parity-check`. Đầu vào: một hoặc nhiều mã màn `{SID}` 
 `DA2010, DA2020, DA2030`). Tự kiểm kê toàn bộ file hệ cũ (`§A` + cổng chống sót file `§A7`)
 và hệ mới (`§B`), đọc trọn từng file từ đầu đến cuối thay vì đọc lướt.
 
-Lập ma trận case cố định, chạy thật cả hai hệ bằng script tự diff, rồi tìm chỗ sót một vòng.
+Lập ma trận case cố định, chạy thật cả hai hệ bằng bộ chạy có sẵn, rồi tìm chỗ sót một vòng.
+Bộ chạy (`skills/legacy-parity-check/scripts/`, cần Node 20 trở lên) giữ khóa theo DB, trả lại dữ liệu
+test, chạy tiếp khi bị ngắt, dùng lại kết quả hệ cũ và dừng khi code đổi. Mỗi module chỉ viết cấu hình,
+case và adapter, theo [`references/parity-config.md`](skills/legacy-parity-check/references/parity-config.md).
 Coverage bằng công cụ, lỗi giả và chuỗi thao tác ngẫu nhiên chỉ làm khi được yêu cầu.
 Lần chạy sau dùng lại `inventory.json`, `cr.json`, `decisions.json` và chỉ đọc lại file đã đổi.
 Báo cáo HTML nhúng ảnh hệ cũ | hệ mới của case NG, CR, vừa sửa và case đối chứng.
 
 Ra báo cáo đối chiếu theo 4 mảng (validate BE, nghiệp vụ BE, trạng thái màn hình FE, validate
-& nghiệp vụ FE) với 4 kết luận `Khớp` / `Khác — NG` / `Khác — CR ({mã CR})` / `Chưa xác minh`,
-kèm kết quả `ĐẠT` / `CHƯA ĐẠT` và bảng **Độ phủ đọc**. Gọi lại sau khi sửa để chạy lại
-toàn bộ ma trận. Skill này **không sửa code**; case ghi dữ liệu chỉ chạy trên DB local.
+& nghiệp vụ FE) với 5 kết luận `Khớp` / `Khác — NG` / `Khác — CR ({mã CR})` / `Khác — đã chốt giữ` / `Chưa xác minh`,
+kèm kết quả `ĐẠT` / `CHƯA ĐẠT` và bảng **Độ phủ đọc**. Khi sửa thì chạy lại
+theo 3 tầng: case của nguyên nhân, case của màn, rồi đủ ma trận một lần. Chỉ lượt đủ dùng để kết luận. Skill này **không sửa code**; case ghi dữ liệu chỉ chạy trên DB local.
 
 ## Tìm hiểu một màn và bàn giao lại
 
@@ -378,7 +381,7 @@ fixtures/                input cố tình lỗi để kiểm review tool (review
 skills/fe-kit/           SKILL.md, 10 playbook, references, evals
 skills/convergence-gate/ cổng đóng vòng cuối: post-merge check, CSS/variant sweep, real-data gate, 6-criteria matrix
 skills/legacy-code-guard/  tránh lỗi lệch hệ cũ khi code mới: bảng hành vi, bảng bẫy, tự soát ngắn
-skills/legacy-parity-check/  soát khác biệt hệ cũ ↔ hệ mới theo {SID}
+skills/legacy-parity-check/  soát khác biệt hệ cũ ↔ hệ mới theo {SID} + bộ chạy case hai hệ
 skills/learn-screen/     dạy người mới hiểu một màn: đếm flow từ code, tài liệu có cổng độ phủ, hỏi đáp
 skills/ui-image-check/   so ảnh với code
 skills/ut-report/        báo cáo UT + build_report.py

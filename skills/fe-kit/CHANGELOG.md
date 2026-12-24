@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.58.0
+
+- **New shared runner in `skills/legacy-parity-check/scripts/`:** A module now writes only a config, its cases, and one adapter per system. Before this, each module carried its own copy of the runner. `run-all.mjs` holds one lock per database, restores the test data of an interrupted run, resumes, stops when the code under test changes, reuses unchanged legacy results, and prints the ten slowest cases. `compare-runs.mjs` lists the cases whose result changed. `report-html.mjs` builds the report.
+- **`skills/legacy-parity-check/SKILL.md`:** Reruns while fixing go through three tiers: the cases of the fixed cause, the cases of the screen, then the full matrix once. Only a full run of both systems can support a conclusion, and the runner says so in its output. Trim the code and get the diff approved before that full run. Ask before imitating F5, Back, or form resubmit. List every file to change and ask once. Split long work into sessions, with a handoff of one page at most.
+- The file inventory outline moved to `references/inventory.md`, so the skill is about a quarter shorter.
+- New verdict `Khác — đã chốt giữ` for differences the user decided to keep.
+- New gate `scripts/test_parity_runner.py` in `bun run gates`.
+- Version `1.58.0` synced across `package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.devin-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `README.md`, and `CODEMAP.md`.
+
 ## 1.57.0
 
 - **`skills/legacy-parity-check/SKILL.md`:** Take screenshots from the first investigation run, so legacy and before-fix images are ready when fixing. Reruns while fixing still cover every case on the new system but reuse saved legacy results and images when the day, legacy data, case steps, and runner code are unchanged. The final run covers both systems.

@@ -15,6 +15,7 @@ python3 scripts/test_bash_target.py
 python3 scripts/test_fe_gate.py
 python3 scripts/test_gate_drift.py
 python3 scripts/test_learn_screen.py
+python3 scripts/test_parity_runner.py
 ```
 
 Python unittest là suite duy nhất của repo — không chạy `bun test` làm cổng.

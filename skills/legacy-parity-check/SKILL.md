@@ -18,12 +18,12 @@ Mục tiêu: tìm hết khác biệt trong **một đợt**. Gặp lỗi thì gh
    - Nơi lưu spec, CR, thiết kế, hướng dẫn so SQL (vd `works/screens/{SID}.yaml`, `works/design/{SID}.md`, `docs/sql-parity.md`).
    - Host/môi trường staging/prod bị cấm gửi request và cổng chạy thử local của hệ cũ / hệ mới (vd `:8080` và `:5173`).
 3. **Chốt CR trước khi lập ma trận.** Tra nguồn CR chuẩn theo rule dự án (vd tài liệu dự án qua MCP) rồi tới khối `cr:` trong yaml. Ghi mã CR, nội dung, nguồn vào `cr.json`. Hai nguồn lệch nhau thì gom lại hỏi người dùng một lần.
-4. **Kiểm tra môi trường trước khi đọc code.** Hai hệ mở được và đăng nhập được, DB của cả hai là local, không phiên nào khác đang ghi cùng thư mục báo cáo hoặc cùng dữ liệu test. Không đạt thì báo người dùng ngay, không thay chạy thật bằng đọc code.
+4. **Kiểm tra môi trường trước khi đọc code.** Hai hệ mở được và đăng nhập được, DB của cả hai là local, không lượt nào khác đang dùng cùng DB, đủ RAM. Có bộ chạy (§5.3) thì dùng `run-all.mjs <module> --check`: script giữ file khóa theo DB và tự trả lại dữ liệu của lượt bị ngắt. Chạy hệ mới từ một worktree hoặc bản build riêng, để phiên khác sửa code không làm hỏng lượt chạy. Không đạt thì báo người dùng ngay, không thay chạy thật bằng đọc code.
 
 ## 1. Đầu vào và chuẩn hoá biến
 
 - **Bắt buộc:** Một hoặc nhiều mã màn hình `{SID}` (vd `DA2010` hoặc `DA2010, DA2020, DA2030`).
-- **Chạy lại:** Màn đã có ma trận từ lần trước (sau khi sửa lỗi) → dùng lại ma trận và script cũ, chạy lại **toàn bộ** một lần. Chỉ đọc lại trọn các file có hash khác `inventory.json` (§5.1), thêm case cho nhánh mới. Không kiểm kê hay đọc lại từ đầu. Case từ `Khớp` thành `Khác — NG` ghi là **regression**.
+- **Chạy lại:** Màn đã có ma trận từ lần trước (sau khi sửa lỗi) → dùng lại ma trận và script cũ, chạy lại theo 3 tầng (§8). Đọc lại trọn các file có hash khác `inventory.json` (§5.1), thêm case cho nhánh mới. Không kiểm kê hay đọc lại từ đầu. Case từ `Khớp` thành `Khác — NG` ghi là **regression**.
 - **Tuỳ chọn:** Figma / ảnh thiết kế màn, phạm vi ưu tiên, tài liệu thiết kế màn.
 - Từ mỗi `{SID}`, tự suy các biến dùng xuyên suốt báo cáo:
   - `{GROUP}`: 4 ký tự đầu viết hoa (vd `DA2010` → `DA20`).
@@ -50,7 +50,7 @@ Không sửa code sản phẩm. Script case và báo cáo đặt trong thư mụ
 - `Khớp` cần **chạy thật trên cả hai hệ**. Ngoại lệ: giá trị tĩnh đọc code là đủ (SQL giống hệt, hằng số, danh sách cột ghi giống nhau) → ghi `Khớp`, Ghi chú `theo code` kèm `path:line` hai phía. Thứ tự lỗi, trạng thái màn và cách hiện message luôn phải chạy.
 - Yaml, tài liệu, comment, unit test và báo cáo parity cũ không phải bằng chứng hành vi.
 - Mọi khác biệt ngoài CR đã duyệt là `Khác — NG`, trừ UI thuần. Không hạ mức thành "quy ước dự án" hay "bug hệ cũ". Thấy bug hệ cũ thì vẫn ghi NG và nêu ở Ghi chú để người dùng quyết định mở CR.
-- Nhóm NG người dùng đã quyết định thì ghi vào `decisions.json` (`sửa` / `giữ` / `chờ`, ngày, lý do). Lần chạy sau đọc file này và không hỏi lại. NG vẫn được đếm là NG, báo cáo tách `NG mới` và `NG đã biết`.
+- Nhóm NG người dùng đã quyết định thì ghi vào `decisions.json` (`sửa` / `giữ` / `chờ`, ngày, lý do). Lần chạy sau đọc file này và không hỏi lại. Báo cáo tách `NG mới`, `NG đã biết` và `Khác — đã chốt giữ`. Nhóm `sửa` và `chờ` vẫn đếm là NG.
 - Khác biệt có CR đã duyệt (khối `cr:` trong `works/screens/{SID}.yaml` hoặc nguồn CR dự án) → ghi `Khác — CR ({mã CR})`, không ghi `Khác — NG`.
 - Logic theo hệ cũ (trừ khi có CR đã duyệt). Nhãn, bố cục, chữ trên nút theo thiết kế/Figma hoặc CR đổi nhãn đã duyệt (vd `CR-label-unify`, `CR-half-width-kana`) — không đánh `NG` oan cho khác biệt nhãn do Figma/CR.
 - Hành vi do JS framework hệ cũ (`yh.yhFramework.ui.*`, lịch `FieldDate`, `SelectorOpener`, popup widget...) không có trong source hệ cũ hoặc phụ thuộc dữ liệu thật → phải chạy thật trên cả hai hệ (§5.3). Chỉ khi không chạy được mới ghi `Chưa xác minh` kèm lý do và bước chạy thử. Không đoán.
@@ -59,97 +59,11 @@ Không sửa code sản phẩm. Script case và báo cáo đặt trong thư mụ
 
 ## 4. Tự kiểm kê file trước khi đọc (§A & §B)
 
-Trước khi bắt đầu đọc chi tiết, tự lập danh sách file đầy đủ cho các `{SID}` đầu vào theo khung dưới đây.
+Trước khi đọc chi tiết, lập danh sách file đầy đủ theo khung ở [`references/inventory.md`](references/inventory.md), kèm tổng số dòng của từng file.
 
-### §A. Hệ cũ
-
-#### A1. File riêng của từng màn `{SID}`
-
-Liệt kê đủ và ghi tổng số dòng của từng file:
-
-- Servlet / controller Java: `dev/java/src/tvmk/tscrum/{GROUP}/{SID}.java`
-- Template HTML và partial kèm theo (vd `listRecord.html`, template phụ): `dev/template/tvmk/tscrum/{GROUP}/{SID}/*.html` (ghi rõ các dòng chứa JS nội tuyến)
-- Toàn bộ file SQL riêng của màn: `dev/template/tvmk/tscrum/{GROUP}/{SID}/*.sql`
-- Danh sách toàn bộ `event` của từng `{SID}` (xem chỗ đọc `event` và giá trị mặc định trong `{SID}.java`) và các chế độ / tham số mở màn (`schActKb`, `qs*`... từ menu hoặc từ màn khác).
-
-#### A2. Code dùng chung mà các `{SID}` gọi tới
-
-Đọc trọn file, hoặc trọn hàm khi chỉ dùng một phần cụ thể:
-
-- Toàn bộ class dùng chung được `import` hoặc gọi trực tiếp: `*SB.java`, `subcoms*.java`, `util/*.java` cùng các file `.sql` mà chúng gọi.
-- File JS dùng chung mà HTML nạp qua `<SCRIPT SRC="...">` (vd `usrComs.js`): ghi rõ từng hàm được gọi.
-- Toàn bộ `Mst*.java` mà các `{SID}` sử dụng cùng `select.sql` tương ứng (`dev/template/tvmk/tscrum/master/Mst*/select.sql`). Ghi lại mã tham số từng lần gọi (vd `selectParentKey(...)`, mã nhóm của `MstTMS00050LAB` / `MstTMS00060LAB`...).
-
-#### A3. Framework (validate ngầm và luồng event)
-
-Trong thư mục framework hệ cũ (vd `dev/decompile/yh/yh/yhFramework/`), đọc để nắm validate tự sinh (bắt buộc, maxlength, định dạng ngày) và cách hiện message. Phần này giống nhau giữa các màn: đọc một lần, ghi tóm tắt kèm `path:line` vào `{thư mục báo cáo chung}/framework.md` (mặc định `works/parity/framework.md`). Màn sau dùng lại, chỉ đọc file chưa có trong đó:
-
-- `field/`: `Field.java`, `FieldText.java`, `FieldDate.java`, `FieldSelect.java`, `FieldSet.java`, `FieldSetHTML.java`, `FieldHidden.java`, `FieldButton.java` (và các `Field*.java` khác mà `{SID}` khởi tạo).
-- `servlet/AppServlet.java`: dispatch, `ErrorPage`.
-- `util/AppMessage.java`, `util/AppMessageSet.java`: header, cách gộp message.
-- `master/MstUser.java` (nếu `{SID}` dùng).
-- `batch/onlineBatch/OnlineBatchManager.java` (nếu `{SID}` có khởi tạo → xác nhận có dùng thật hay không).
-
-#### A4. Cấu hình và message
-
-- `dev/conf/message.xml`: các key riêng của `{GROUP}.{SID}.*`, key chung (`H*`, `M000*`), và kiểm tra xem `{SID}` có dùng ké key của màn anh em cùng `{GROUP}` không.
-- `dev/master/yh/yhFramework/master/MstServlet.xml`: quyền `PERMISSION`, `AUTHENTICATION`, mapping class của `{SID}`.
-- `dev/master/yh/yhFramework/master/MstWebFlow.xml`: luồng chuyển màn trước/sau liên quan tới `{SID}`.
-- `dev/master/yh/yhFramework/master/MstMenu.xml` và `dev/master/tvmk/tscrum/menu/MstMenuItem.xml`: mục menu và tham số mở màn.
-- `dev/web/WEB-INF/web.xml`: mapping servlet của `{SID}` (nếu có).
-
-#### A5. Màn liên quan — chỉ đọc phần giao tiếp
-
-- Popup mở từ `{SID}` (vd `SA10/SA1030` qua `refSeiban`): chỉ đọc tham số nhận/trả.
-- Màn trước hoặc màn đích gọi qua lại với `{SID}` (theo `MstWebFlow.xml` hoặc link trong `.html`): chỉ ghi cách mở và tham số truyền.
-
-#### A6. Ngoài phạm vi (có bằng chứng)
-
-- Liệt kê các màn anh em hoặc file khác trong `/{GROUP}/` không thuộc danh sách `{SID}` đầu vào, kèm bằng chứng chỉ nơi khác dùng để tránh đọc nhầm hoặc sót nhầm.
-
-#### A7. Cổng chống sót file
-
-Chạy các lệnh kiểm kê sau trên thư mục hệ cũ (thay `{GROUP}` và `{SID}` bằng danh sách màn đang soát; với nhiều màn dùng dạng `{SID1,SID2}` / `(SID1|SID2)`). Mỗi kết quả phải khớp một dòng của §A; kết quả lạ thì đọc thêm và ghi vào báo cáo:
-
-```bash
-cd dev
-grep -nE 'getLocalTemplate|getTemplate\(' java/src/tvmk/tscrum/{GROUP}/{SID}.java
-grep -ohE '\bMst[A-Za-z0-9_]+\b' java/src/tvmk/tscrum/{GROUP}/{SID}.java | sort -u
-grep -nE '^import' java/src/tvmk/tscrum/{GROUP}/{SID}.java
-grep -nE 'new [A-Z][A-Za-z0-9_]+\(' java/src/tvmk/tscrum/{GROUP}/{SID}.java | grep -vE 'new (String|Html|HTML|Field|App|Text|Hash|Array|Date|Simple|Decimal|URL)'
-grep -noE 'SRC="[^"]+"|selectUrl\([^)]*\)' template/tvmk/tscrum/{GROUP}/{SID}/*.html
-grep -noE 'AppMessage\(logic, "[^"]+"' java/src/tvmk/tscrum/{GROUP}/{SID}.java
-grep -rlE '{SID_REGEX}' java/src template web conf master | grep -v '/{GROUP}/'
-```
-
-*(Trên Windows PowerShell không hỗ trợ brace `{A,B}` hoặc thiếu `grep`: truyền từng đường dẫn trực tiếp hoặc dùng `rg` / Python tương đương.)*
-
-### §B. Hệ mới
-
-#### B1. BE (`tvmk_api/`)
-
-- `routes/api/**/{GROUP}.php` (hoặc route chứa `{SID}`).
-- `app/Http/Controllers/**/{GROUP}/{SID}Controller.php`.
-- `app/Http/Requests/**/{GROUP}/*{SID}*Request.php` — đi theo mọi class `Rule` mà `Request` gọi.
-- `app/Services/**/{GROUP}/{SID}Service.php` (bao gồm cả nguồn Core và nguồn phụ như Plasurm/P+ nếu màn có dùng).
-- Shared service thay helper cũ (vd `app/Services/AccessRight/AccessRightService.php` thay `subcomsAccChk`...).
-- Toàn bộ file SQL của màn (`resources/sql/**/{GROUP}/{SID}/*.sql`). So SQL theo `docs/sql-parity.md`; file SQL mới không có bản cũ cùng tên thì truy tới đoạn Java cũ mà nó thay.
-- `config/screens.php`: phần đăng ký `{SID}` và quyền/nhãn menu.
-- `tests/Unit/**/{GROUP}/*{SID}*Test.php` (chỉ để biết case đã phủ, không làm bằng chứng hành vi).
-
-#### B2. FE (`tvmk_admin/src/`)
-
-- `pages/{group}/{sid}/`: `index.tsx`, dialog, `components/*`, `helpers/*`, `hooks/*`.
-- `schemas/{group}/*`, `services/{group}/*`, `hooks/queries/{group}/*`.
-- `routes/_authenticated/{group}/{sid}/`: `index.tsx` và `index.lazy.tsx` (hoặc file route tương ứng).
-- Phần nhắc `{GROUP}`/`{SID}` trong `components/layout/screen-title.tsx`, `hooks/query-keys.ts`, `shared/constants/static-masters.ts` (và các file cấu hình chung tương tự nếu tìm thấy khi grep `{SID}`).
-- Đi theo mỗi import của component dùng chung (form field, lookup, dialog, popup...) **một cấp**: đọc phần prop mà màn `{SID}` truyền vào và phần xử lý prop đó.
-
-#### B3. Spec và CR
-
-- `works/screens/{SID}.yaml` (đặc biệt khối `rules:` và `cr:`).
-- `works/design/{SID}.md`.
-- Tài liệu thiết kế màn (nếu có trong `docs/designs/`).
+- **§A. Hệ cũ:** A1 file riêng của màn, A2 code dùng chung mà màn gọi, A3 framework (đọc một lần, ghi `framework.md` dùng lại), A4 cấu hình và message, A5 phần giao tiếp với màn liên quan, A6 phần ngoài phạm vi kèm bằng chứng.
+- **§A7. Cổng chống sót file:** chạy các lệnh trong file đó. Kết quả lạ thì đọc thêm và ghi vào báo cáo.
+- **§B. Hệ mới:** B1 BE, B2 FE, B3 spec và CR.
 
 ## 5. Cách làm
 
@@ -192,7 +106,7 @@ Nhóm không áp dụng cho màn thì ghi một dòng lý do cho cả nhóm.
 ### 5.3 Chạy thật cả hai hệ
 
 1. Xác nhận dữ liệu test ở hai DB tương đương. Lệch dữ liệu không phải NG của code: sửa điều kiện case rồi chạy lại.
-2. Viết case thành script chạy lại được (Playwright hoặc công cụ dự án đang dùng): một file case dùng chung, một adapter cho hệ cũ, một adapter cho hệ mới. Script tự thu, tự diff, xuất JSON. Kết luận lấy từ diff.
+2. Dùng bộ chạy có sẵn ở `scripts/` của skill. Mỗi module chỉ viết `parity.config.mjs`, file case và một adapter cho mỗi hệ, theo [`references/parity-config.md`](references/parity-config.md). Không chép bộ chạy vào dự án. Script tự thu, tự diff, xuất JSON. Kết luận lấy từ diff.
 3. Mỗi case so đủ 7 mặt, ghi riêng từng mặt:
    1. header, nội dung, thứ tự và cách chia dòng của message
    2. ô bị đánh dấu đỏ
@@ -203,13 +117,11 @@ Nhóm không áp dụng cho màn thì ghi một dòng lý do cho cả nhóm.
    7. điều hướng, popup, file xuất
 4. Diff chỉ bỏ qua khác biệt có trong danh sách loại trừ. Mỗi mục loại trừ ghi mã CR hoặc "UI thuần" kèm lý do.
 5. Case ghi DB chạy tuần tự. Chỉ việc đọc file mới giao cho nhiều agent song song.
-6. Giữ thời gian chạy ngắn mà không bỏ case:
-   - Chạy nền bằng một lệnh, log ghi ra file. Chỉ đọc dòng tổng, case khác nhau và case đổi kết quả so với lần trước.
-   - Không chờ cache hết hạn bằng `sleep`. Chạy hệ mới trên instance test riêng, có cache riêng và TTL ngắn cho master (kể cả master của hệ ngoài). Giữ ít nhất một case với TTL thật.
-   - Gộp các câu đọc DB của một bước thành một lệnh cho mỗi DB, không mở một tiến trình cho mỗi câu.
-   - Case chỉ đọc chạy song song trong giới hạn RAM của máy.
-   - Lượt chạy lại trong lúc sửa: vẫn chạy đủ case ở hệ mới, dùng lại kết quả và ảnh hệ cũ đã lưu. Script chỉ dùng lại khi trùng ngày, dữ liệu DB hệ cũ, bước case và code của bộ chạy. Khác một điểm, thiếu ảnh hoặc lần trước lỗi thì chạy lại hệ cũ cho case đó. Lượt chốt cuối cùng chạy cả hai hệ.
-   - In 10 case chậm nhất. Case chạm giới hạn thời gian thì tìm nguyên nhân, không coi là chậm.
+6. Giữ thời gian chạy ngắn mà không bỏ case. Bộ chạy đã lo chia nhóm, dùng lại hệ cũ, chạy tiếp (`--resume`), dừng khi code đổi và in 10 case chậm nhất. Phần còn lại:
+   - Chạy nền bằng một lệnh. Chỉ đọc dòng tổng, case lệch, và `compare-runs.mjs` để thấy case đổi kết quả.
+   - Không chờ cache hết hạn. Chạy hệ mới trên instance test riêng, cache riêng, TTL ngắn cho master (kể cả master của hệ ngoài). Giữ ít nhất một case với TTL thật.
+   - Lượt trong lúc sửa dùng lại kết quả và ảnh hệ cũ (`--reuse`). Lượt chốt chạy cả hai hệ.
+   - Case chạm giới hạn thời gian thì tìm nguyên nhân, không coi là chậm.
 7. Hệ nào không chạy được thì nói với người dùng và ghi các case liên quan là `Chưa xác minh`. Không thay chạy thật bằng đọc code.
 
 ### 5.4 Tìm chỗ sót — một vòng
@@ -243,10 +155,11 @@ Ghi vào `{thư mục báo cáo}/report.md`, cạnh ma trận, script và JSON k
 | Mã case | Event / thao tác | Hệ cũ (`path:line` + kết quả chạy) | BE mới (`path:line`) | FE mới (`path:line` + kết quả chạy) | Mặt khác nhau (§5.3) | Kết luận | Ghi chú |
 |---|---|---|---|---|---|---|---|
 
-Giá trị cột **Kết luận** chỉ dùng đúng 1 trong 4 giá trị:
+Giá trị cột **Kết luận** chỉ dùng đúng 1 trong 5 giá trị:
 - `Khớp`
 - `Khác — NG`
 - `Khác — CR ({mã CR})`
+- `Khác — đã chốt giữ ({ngày})`: chỉ khi người dùng quyết định giữ, có trong `decisions.json`
 - `Chưa xác minh`
 
 4. **Danh sách NG theo nguyên nhân gốc:** mã case, bước tái hiện, `path:line` hai phía, file cần sửa, các case có thể bị ảnh hưởng khi sửa.
@@ -256,7 +169,7 @@ Giá trị cột **Kết luận** chỉ dùng đúng 1 trong 4 giá trị:
 
 ### 7.1 Báo cáo HTML kèm ảnh
 
-Script dựng một file HTML nhúng sẵn ảnh từ JSON kết quả, đặt ở thư mục báo cáo UT của dự án (vd `works/ut-report/{GROUP}-parity-{ngày}.html`). Agent không viết HTML bằng tay.
+`report-html.mjs` dựng một file HTML nhúng sẵn ảnh từ JSON kết quả, đặt ở thư mục báo cáo UT của dự án (vd `works/ut-report/{GROUP}-parity-{ngày}.html`). Agent không viết HTML bằng tay.
 
 - **Ảnh lấy ngay trong lượt chạy case**, không chạy riêng một lượt để chụp. Bật chụp từ lượt điều tra đầu tiên: ảnh hệ cũ dùng lại sau khi sửa, ảnh hệ mới thành ảnh trước khi sửa. Chỉ giữ ảnh của: case NG, case CR, case vừa sửa, và một case `Khớp` đối chứng cho mỗi nhóm nguyên nhân. Case khác chỉ có dòng trong bảng.
 - **Mỗi case:** thao tác bằng ngôn ngữ của người dùng, ảnh hệ cũ | hệ mới, message gốc kèm bản dịch, dữ liệu DB đã ghi, mặt khác nhau, kết luận, mã CR. Case vừa sửa có thêm ảnh trước khi sửa, lấy từ lần chạy trước.
@@ -267,15 +180,25 @@ Script dựng một file HTML nhúng sẵn ảnh từ JSON kết quả, đặt �
 ## 8. Bước sau (khi người dùng yêu cầu sửa)
 
 1. Chưa `ĐẠT` thì chưa sửa, trừ khi người dùng chấp nhận phần còn thiếu.
-2. Lập một bảng cho cả đợt: nguyên nhân gốc → file sửa → mã case. Hỏi mọi điểm cần chốt trong một lần.
-3. Sửa theo nguyên nhân gốc, sửa hết đợt rồi mới chạy.
-4. **Chạy lại luôn là toàn bộ ma trận** (§1), không chạy riêng nhóm vừa sửa để kết luận. Hệ cũ được dùng lại kết quả đã lưu theo §5.3 mục 6. Có regression thì sửa rồi chạy lại toàn bộ.
+2. Lập một bảng cho cả đợt: nguyên nhân gốc → **mọi file sẽ đổi** → mã case. Hỏi mọi điểm cần chốt và xin duyệt danh sách file trong **một lần**.
+   - F5, Back, gửi lại form: hỏi người dùng muốn giữ hay bỏ. Không tự giả lập.
+   - Dự án có hook fe-kit và đợt sửa đụng hơn 2 file: đề nghị người dùng khai `bug_file_budget` trong `.fe-kit/config.yaml` đã commit, chỉ trên nhánh sửa parity. Không tự tạo file này.
+3. Sửa theo nguyên nhân gốc. Chạy lại theo 3 tầng, tầng trước sạch mới lên tầng sau:
+
+   | Tầng | Khi nào | Lệnh | Dùng để kết luận |
+   |---|---|---|---|
+   | 1. Case của nguyên nhân | Sau mỗi nguyên nhân | `--cause K --reuse {lượt trước}` | Không |
+   | 2. Case của màn | Xong các nguyên nhân của màn | `--screen S --reuse {lượt trước}` | Không |
+   | 3. Đủ ma trận, cả hai hệ | Một lần, ở cuối đợt | không tùy chọn | **Có** |
+
+4. **Rút gọn code và đưa diff cho người dùng duyệt trước tầng 3.** Code đổi sau tầng 3 thì chạy lại nhóm liên quan và ghi rõ trong báo cáo.
 5. Một nguyên nhân sửa 2 lần vẫn hỏng: dừng vá, viết bảng trạng thái của luồng đó ở hệ cũ rồi mới sửa tiếp.
-6. Xong khi NG = 0 và đã liệt kê các case `Chưa xác minh`.
+6. Xong khi tầng 3 có NG = 0 và đã liệt kê các case `Chưa xác minh`.
 
-## 9. Nhiều màn, nhiều module
+## 9. Nhiều màn, nhiều phiên
 
-- Bộ chạy, so kết quả, chụp ảnh, dựng báo cáo dùng chung giữa các nhóm màn. Có sẵn ở nhóm khác thì dùng lại hoặc tách phần chung ra, không chép.
-- Phần riêng của mỗi nhóm nằm trong cấu hình và file case: danh sách màn, URL, bảng và khoá để lưu / trả dữ liệu, nút, ô nhập, tài khoản test, bảng dịch message.
+- Phần riêng của mỗi nhóm màn nằm trong `parity.config.mjs` và file case. Thiếu chức năng ở bộ chạy thì thêm vào bộ chạy chung, không vá riêng trong module.
 - Màn có batch, CSV, in: đọc luồng xuất của hệ cũ trước. Luồng đó có thể xoá dữ liệu, khi đó chỉ chạy trên DB mà rule dự án cho phép.
-- Việc dài thì chia phiên: khảo sát, chạy, sửa, báo cáo. Cuối mỗi phần ghi `HANDOFF.md` trong thư mục báo cáo.
+- Module trên 100 case thì chia phiên: (1) chốt CR và lập case, (2) chạy và gom nguyên nhân, (3) sửa, (4) chốt. Mỗi phiên một việc.
+- Context tới khoảng 200 nghìn token thì ghi `HANDOFF.md` trong thư mục báo cáo rồi dừng, mời người dùng mở phiên mới. File này **tối đa một trang**, chỉ có trạng thái hiện tại: lượt chạy cuối, việc kế tiếp, điều người dùng đã chốt, cách bật môi trường. Ghi đè nội dung cũ, không nối thêm lịch sử.
+- Lệnh bị chặn vì hook khác viết lại lệnh (vd `rtk`): dùng công cụ đọc file có sẵn. Không sửa cấu hình của người dùng.

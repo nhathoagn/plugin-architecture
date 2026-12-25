@@ -37,6 +37,7 @@ Fix an audit finding only when the task asks for it, or when you wrote it in thi
 - A new shared abstraction needs two real consumers today. Name them.
 - Find the exemplar screen: the one the project rules or the reviewer name, or the newest screen with the same flow (search, lock, submit). Compare the query hook, the cache options, the lock module, and the service with it, line by line. A difference with no recorded reason is a finding.
 - A layout block rebuilt in the page (a label/value grid, a label column width, a cell class) when the shared form components already draw it is a finding. If the design needs a level the shared part lacks, add it to the shared part.
+- When no project wrapper owns the job, custom formatting, parsing, or utilities that JS stdlib (`Intl`, `URLSearchParams`, `structuredClone`), a Web API, or an already-installed `package.json` dependency handles directly is a finding.
 - Red flags: a copied function with one changed line; a constant declared again under another name; a wrapper around one call; a screen hook that wraps a shared hook.
 
 ## Architecture

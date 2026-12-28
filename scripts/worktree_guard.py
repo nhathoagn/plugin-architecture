@@ -8,8 +8,10 @@ import base64
 import hashlib
 import json
 import os
+import re
 import subprocess
 import tempfile
+import time
 
 try:
     import gate_scope
@@ -22,10 +24,85 @@ except Exception:
     project_config = None
 
 MAX_BACKUP_BYTES = 524_288
+MAX_TOTAL_BACKUP_BYTES = 4 * 1024 * 1024
+TMP_TTL_SECONDS = 3_600
+SNAP_TTL_SECONDS = 86_400
+STATE_TTL_SECONDS = 30 * 86_400
+PRUNE_INTERVAL_SECONDS = 600
+MAX_SNAP_DIR_BYTES = 100 * 1024 * 1024
+PRUNE_MARKER_NAME = ".last-prune"
+BACKUP_EXT_RE = re.compile(
+    r"\.(tsx|jsx|js|ts|mjs|cjs|vue|svelte|astro|mdx|py|go|rs|java|kt|kts|rb|php|cs|swift)$",
+    re.I,
+)
 
 
 def _state_dir():
     return os.environ.get("FE_GATE_STATE_DIR") or os.path.join(tempfile.gettempdir(), "fe-kit-gate")
+
+
+def prune_state_dir(state_dir=None, now=None, force=False):
+    """Remove expired temp/snapshot/session files and cap total snapshot size."""
+    root = state_dir or _state_dir()
+    if not root or not os.path.isdir(root):
+        return 0
+    current = time.time() if now is None else float(now)
+    marker = os.path.join(root, PRUNE_MARKER_NAME)
+    if not force:
+        try:
+            if current - os.path.getmtime(marker) < PRUNE_INTERVAL_SECONDS:
+                return 0
+        except OSError:
+            pass
+    removed = 0
+    kept_snaps = []
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return 0
+    for entry in entries:
+        name = entry.name
+        if name == PRUNE_MARKER_NAME:
+            continue
+        try:
+            if not entry.is_file(follow_symlinks=False):
+                continue
+            stat = entry.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        age = current - stat.st_mtime
+        if name.endswith(".tmp"):
+            ttl = TMP_TTL_SECONDS
+        elif name.startswith("snap-"):
+            ttl = SNAP_TTL_SECONDS
+        else:
+            ttl = STATE_TTL_SECONDS
+        if age > ttl:
+            try:
+                os.remove(entry.path)
+                removed += 1
+            except OSError:
+                pass
+        elif name.startswith("snap-"):
+            kept_snaps.append((stat.st_mtime, stat.st_size, entry.path))
+    total_snap_bytes = sum(size for _, size, _ in kept_snaps)
+    if total_snap_bytes > MAX_SNAP_DIR_BYTES:
+        kept_snaps.sort(key=lambda item: item[0])
+        for _, size, path in kept_snaps:
+            if total_snap_bytes <= MAX_SNAP_DIR_BYTES:
+                break
+            try:
+                os.remove(path)
+                total_snap_bytes -= size
+                removed += 1
+            except OSError:
+                pass
+    try:
+        with open(marker, "w", encoding="utf-8") as handle:
+            handle.write(str(int(current)))
+    except OSError:
+        pass
+    return removed
 
 
 def _canon(path):
@@ -105,27 +182,27 @@ def _head_oids(root):
     return oids
 
 
-def _disk_fingerprint(full):
-    """Return (sha256_or_marker, optional_base64_bytes) for an existing file/link, else (None, None)."""
+def _disk_fingerprint(full, max_backup_bytes=MAX_BACKUP_BYTES):
+    """Return (sha256_or_marker, optional_base64_bytes, raw_size) for an existing file/link."""
     if not os.path.lexists(full):
-        return None, None
+        return None, None, 0
     if os.path.islink(full):
         try:
             target = os.readlink(full)
         except OSError:
             target = ""
-        return "symlink:" + target, None
+        return "symlink:" + target, None, 0
     if os.path.isdir(full):
-        return "dir", None
+        return "dir", None, 0
     try:
         size = os.path.getsize(full)
         with open(full, "rb") as handle:
             raw = handle.read()
         digest = hashlib.sha256(raw).hexdigest()
-        b64 = base64.b64encode(raw).decode("ascii") if size <= MAX_BACKUP_BYTES else None
-        return digest, b64
+        b64 = base64.b64encode(raw).decode("ascii") if max_backup_bytes > 0 and size <= max_backup_bytes else None
+        return digest, b64, len(raw)
     except OSError:
-        return None, None
+        return None, None, 0
 
 
 def _git_object_bytes(root, spec):
@@ -169,11 +246,15 @@ def capture_snapshot(root, cwd, session, tool_id=""):
         for rel in project_config.CONFIG_CANDIDATES:
             if os.path.lexists(os.path.join(repo, rel)):
                 watch.add(rel)
-    for rel in watch:
-        digest, b64 = _disk_fingerprint(os.path.join(repo, rel))
+    backup_budget = MAX_TOTAL_BACKUP_BYTES
+    for rel in sorted(watch):
+        allow_backup = bool(BACKUP_EXT_RE.search(rel)) and backup_budget > 0
+        limit = min(MAX_BACKUP_BYTES, backup_budget) if allow_backup else 0
+        digest, b64, raw_size = _disk_fingerprint(os.path.join(repo, rel), max_backup_bytes=limit)
         dirty_hashes[rel] = digest
         if b64 is not None:
             backups[rel] = b64
+            backup_budget -= raw_size
     data = {
         "repo": repo,
         "porcelain": porcelain,
@@ -183,15 +264,18 @@ def capture_snapshot(root, cwd, session, tool_id=""):
         "backups": backups,
     }
     try:
-        os.makedirs(_state_dir(), exist_ok=True)
-        paths = [_snap_path(session, "last|" + _canon(cwd or repo))]
-        if tool_id:
-            paths.append(_snap_path(session, "id|" + tool_id))
-        for path in paths:
-            tmp = path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as handle:
-                json.dump(data, handle)
-            os.replace(tmp, path)
+        state_root = _state_dir()
+        os.makedirs(state_root, exist_ok=True)
+        prune_state_dir(state_root)
+        path = (
+            _snap_path(session, "id|" + tool_id)
+            if tool_id
+            else _snap_path(session, "last|" + _canon(cwd or repo))
+        )
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        os.replace(tmp, path)
         return True
     except OSError:
         return False
@@ -256,7 +340,7 @@ def diff_snapshot(root, cwd, session, tool_id="", gated_ext_re=None):
         full = os.path.join(repo, rel)
         modified = False
         if rel in dirty_hashes:
-            post_digest, _ = _disk_fingerprint(full)
+            post_digest, _, _ = _disk_fingerprint(full, max_backup_bytes=0)
             if post_digest != dirty_hashes[rel] or post_index.get(rel) != pre_index.get(rel) or post_head.get(rel) != pre_head.get(rel):
                 modified = True
         elif rel in pre_index:
@@ -266,7 +350,7 @@ def diff_snapshot(root, cwd, session, tool_id="", gated_ext_re=None):
                 if not os.path.lexists(full):
                     modified = True
                 else:
-                    post_digest, _ = _disk_fingerprint(full)
+                    post_digest, _, _ = _disk_fingerprint(full, max_backup_bytes=0)
                     expected = _git_object_bytes(repo, ":0:" + rel)
                     if expected is None:
                         modified = True

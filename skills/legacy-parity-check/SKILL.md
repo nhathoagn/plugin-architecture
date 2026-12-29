@@ -1,6 +1,6 @@
 ---
 name: legacy-parity-check
-description: Soát khác biệt hệ cũ ↔ hệ mới (legacy parity check) cho một hoặc nhiều mã màn hình `{SID}`, tìm hết lỗi trong một đợt — kiểm kê và đọc trọn file hai hệ, lập ma trận case cố định (thứ tự xử lý, hai lỗi cùng lúc, event × trạng thái, chuỗi thao tác, đồng thời, giá trị biên), chạy thật cả hai hệ bằng script tự diff, tìm chỗ sót một vòng rồi báo NG theo nguyên nhân gốc. Không sửa code. Dùng khi được yêu cầu "parity check", "check parity", "soát khác biệt hệ cũ hệ mới", "so hệ cũ với hệ mới", "đối chiếu legacy", "tìm hết lỗi parity", "chạy lại parity", hoặc truyền mã màn hình (vd `DA2010`, `CA3020`, `DA2010, DA2020, DA2030`) để soát parity.
+description: Soát khác biệt hệ cũ ↔ hệ mới (legacy parity check) cho một hoặc nhiều mã màn hình `{SID}`, tìm hết lỗi trong một đợt — kiểm kê và đọc trọn file hai hệ, lập ma trận case cố định (thứ tự xử lý, hai lỗi cùng lúc, event × trạng thái, chuỗi thao tác, đồng thời, giá trị biên), chạy thật cả hai hệ bằng script tự diff, tìm chỗ sót một vòng rồi báo NG theo nguyên nhân gốc. Có chế độ chỉ validate: so message, ô lỗi, item màn hình và behavior sau submit của một màn hoặc luồng. Không sửa code. Dùng khi được yêu cầu "parity check", "check parity", "soát khác biệt hệ cũ hệ mới", "so hệ cũ với hệ mới", "đối chiếu legacy", "tìm hết lỗi parity", "chạy lại parity", "kiểm tra parity", "so sánh validate hệ cũ/hệ mới", "đối chiếu message lỗi", "validation parity report", hoặc truyền mã màn hình (vd `DA2010`, `CA3020`, `DA2010, DA2020, DA2030`) để soát parity.
 ---
 
 # legacy-parity-check — soát khác biệt hệ cũ ↔ hệ mới theo mã màn hình
@@ -22,7 +22,7 @@ Mục tiêu: tìm hết khác biệt trong **một đợt**. Gặp lỗi thì gh
 
 ## 1. Đầu vào và chuẩn hoá biến
 
-- **Bắt buộc:** Một hoặc nhiều mã màn hình `{SID}` (vd `DA2010` hoặc `DA2010, DA2020, DA2030`).
+- **Bắt buộc:** Một hoặc nhiều mã màn hình `{SID}` (vd `DA2010` hoặc `DA2010, DA2020, DA2030`). Chế độ chỉ validate nhận thêm tên luồng không có mã (vd đăng nhập, đổi mật khẩu).
 - **Chạy lại:** Màn đã có ma trận từ lần trước (sau khi sửa lỗi) → dùng lại ma trận và script cũ, chạy lại theo 3 tầng (§8). Đọc lại trọn các file có hash khác `inventory.json` (§5.1), thêm case cho nhánh mới. Không kiểm kê hay đọc lại từ đầu. Case từ `Khớp` thành `Khác — NG` ghi là **regression**.
 - **Tuỳ chọn:** Figma / ảnh thiết kế màn, phạm vi ưu tiên, tài liệu thiết kế màn.
 - Từ mỗi `{SID}`, tự suy các biến dùng xuyên suốt báo cáo:
@@ -30,6 +30,21 @@ Mục tiêu: tìm hết khác biệt trong **một đợt**. Gặp lỗi thì gh
   - `{group}`: `{GROUP}` viết thường (vd `da20`).
   - `{sid}`: `{SID}` viết thường (vd `da2010`).
 - **Điều kiện dừng:** Nếu thiếu cả nguồn hệ cũ lẫn spec màn (`works/screens/{SID}.yaml`) cho màn được hỏi → dừng, hỏi người dùng; không đoán nghiệp vụ.
+
+### 1.1 Chọn chế độ
+
+| Chế độ | Khi nào | Phạm vi |
+|---|---|---|
+| **Đủ** (mặc định) | Truyền `{SID}`, "check parity", "tìm hết lỗi" | Toàn bộ skill này |
+| **Chỉ validate** | Người dùng nói rõ chỉ so validate, message, ô lỗi; hoặc luồng không có `{SID}` | Validate, message, item, kết quả submit, lỗi hệ thống |
+
+Ghi chế độ đã chọn ở đầu báo cáo. Chế độ chỉ validate theo §0, §3 và [`references/validation.md`](references/validation.md), với các điểm khác sau:
+
+- Chỉ kiểm kê và đọc trọn các file có validate, message và xử lý submit ở hai hệ, gồm cả framework (§A3). Ghi rõ phần không đọc.
+- Chỉ lập danh sách `V`, `M` và các nhánh `B`, `N` thuộc validate hoặc submit. Bỏ §5.4.
+- Được chạy tay trên trình duyệt. Dùng bộ chạy ở §5.3 khi module đã có sẵn cấu hình.
+- Báo cáo theo §5 của `references/validation.md`, thay cho §7. HTML kèm ảnh chỉ làm khi được yêu cầu.
+- Kết quả ghi `ĐẠT (chỉ validate)` hoặc `CHƯA ĐẠT (chỉ validate)`. Không dùng nó để kết luận cả màn đã soát xong.
 
 ## 2. Nhiệm vụ — 4 mảng đối chiếu
 
@@ -100,6 +115,8 @@ Mỗi ID có ít nhất một case. **Một case phủ được nhiều ID thì 
 | e. Đồng thời | Chỉ cho event ghi DB: hai tab cùng ghi một bản ghi; dữ liệu đổi giữa lúc tìm và lúc ghi |
 | f. Giá trị biên | Theo **loại** ô, không lặp cho từng ô cùng loại và cùng rule: rỗng, max / max+1, toàn góc, ngày sai / ngược, số lẻ cần làm tròn, NULL trong DB, 0 / 1 / nhiều dòng |
 | g. Quyền | Mỗi mức quyền mà code có phân nhánh |
+
+Case cho ô nhập, message và lỗi hệ thống lấy theo [`references/validation.md`](references/validation.md) §1–§4.
 
 Nhóm không áp dụng cho màn thì ghi một dòng lý do cho cả nhóm.
 

@@ -1,6 +1,6 @@
 # fe-kit
 
-![version](https://img.shields.io/badge/version-1.58.0-blue)
+![version](https://img.shields.io/badge/version-1.59.0-blue)
 ![hosts](https://img.shields.io/badge/hosts-Claude%20Code%20%7C%20Devin%20%7C%20omp-6e56cf)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
@@ -123,6 +123,9 @@ rồi tự soát bằng grep và một bộ case ngắn trên cả hai hệ. So�
 Skill `legacy-parity-check`. Đầu vào: một hoặc nhiều mã màn `{SID}` (vd `DA2010`, hoặc cụm
 `DA2010, DA2020, DA2030`). Tự kiểm kê toàn bộ file hệ cũ (`§A` + cổng chống sót file `§A7`)
 và hệ mới (`§B`), đọc trọn từng file từ đầu đến cuối thay vì đọc lướt.
+
+Có hai chế độ. **Đủ** (mặc định) soát cả màn. **Chỉ validate** so message, ô lỗi, item và behavior sau
+submit của một màn hoặc luồng, theo [`references/validation.md`](skills/legacy-parity-check/references/validation.md).
 
 Lập ma trận case cố định, chạy thật cả hai hệ bằng bộ chạy có sẵn, rồi tìm chỗ sót một vòng.
 Bộ chạy (`skills/legacy-parity-check/scripts/`, cần Node 20 trở lên) giữ khóa theo DB, trả lại dữ liệu

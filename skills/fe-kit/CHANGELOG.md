@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.59.0
+
+- **`skills/legacy-parity-check/SKILL.md`:** Merge the standalone `legacy-parity-validation` skill as a validate-only mode. It compares messages, error fields, screen items, and behavior after submit for one screen or flow, and accepts a flow without a `{SID}`. The full check stays the default.
+- New `references/validation.md`: input case groups, errors the UI cannot reach, how to measure, safety rules, and the validate-only report template. The full check uses its case groups too.
+- Version `1.59.0` synced across `package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.devin-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `README.md`, and `CODEMAP.md`.
+
 ## 1.58.0
 
 - **New shared runner in `skills/legacy-parity-check/scripts/`:** A module now writes only a config, its cases, and one adapter per system. Before this, each module carried its own copy of the runner. `run-all.mjs` holds one lock per database, restores the test data of an interrupted run, resumes, stops when the code under test changes, reuses unchanged legacy results, and prints the ten slowest cases. `compare-runs.mjs` lists the cases whose result changed. `report-html.mjs` builds the report.

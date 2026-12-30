@@ -716,7 +716,7 @@ if name == "PreToolUse" and gated_view:
             targets = patch_targets()
         elif tool_name == "exec" and bash_target is not None and command:
             targets = []
-            for target in bash_target.write_targets(command, cwd):
+            for target in bash_target.concrete_write_targets(command, cwd):
                 full = target if os.path.isabs(target) else os.path.join(cwd, target) if cwd else target
                 if full not in targets:
                     targets.append(full)

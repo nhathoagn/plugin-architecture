@@ -287,6 +287,44 @@ class AgyGateTests(unittest.TestCase):
         self.assertEqual(tool_res.returncode, 0, tool_res.stderr)
         self.assertEqual(out_json(tool_res).get("decision"), "deny")
 
+    def test_synthetic_run_command_markers_do_not_consume_bug_budget(self):
+        f2 = os.path.join(self.root, "src", "pricing.ts")
+        f3 = os.path.join(self.root, "src", "summary.ts")
+        for p in (f2, f3):
+            with open(p, "w", encoding="utf-8") as handle:
+                handle.write("export const x = 1;\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-m", "agy marker budget")
+
+        labels = (
+            "Runtime owner: OrderForm\nDecision: extend\nInterface depth: unchanged\n"
+            "Trigger: apply discount\nExpected: 90\nActual: 100\n"
+            "Root cause: pricing.ts:applyDiscount skips discount"
+        )
+        run_agy(pre_invocation("tổng sai khi có discount\n" + labels, self.root, session_id="conv-marker"), self.state)
+
+        for cmd in (
+            "python - <<'E'\nopen(name + '.php', 'w').write('x')\nE",
+            "git stash pop",
+            "cd a; cd b; echo x > src/app.tsx",
+        ):
+            res = out_json(run_agy(run_command_call(cmd, self.root, session_id="conv-marker"), self.state))
+            self.assertEqual(res.get("decision"), "allow", res)
+
+        for allowed_file in (self.target, f2):
+            res = out_json(run_agy(
+                edit_file_call(allowed_file, self.root, old="const x = 1", new="const x = 2", session_id="conv-marker"),
+                self.state,
+            ))
+            self.assertEqual(res.get("decision"), "allow", res)
+
+        third = out_json(run_agy(
+            edit_file_call(f3, self.root, old="const x = 1", new="const x = 2", session_id="conv-marker"),
+            self.state,
+        ))
+        self.assertEqual(third.get("decision"), "deny", third)
+        self.assertIn("2-file budget", third.get("reason", ""))
+
 
 if __name__ == "__main__":
     unittest.main()

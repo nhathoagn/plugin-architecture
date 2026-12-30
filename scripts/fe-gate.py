@@ -936,17 +936,15 @@ def repo_tracked_files(root):
     return [line for line in result.stdout.split("\0") if line]
 
 def budget_targets():
-    # Every product-code file this edit writes. A Bash write lists them all; a plain
-    # file edit lists its one path. Counting only the first file let one Bash command
-    # slip past the file budget.
+    # Every concrete product-code file this edit writes. Synthetic markers and unresolved
+    # Bash targets stay on the label gate; worktree_guard records actual files at PostToolUse.
     if tool_name == "Bash" and bash_target is not None and command:
         found = []
-        for target in bash_target.write_targets(command, cwd):
+        for target in bash_target.concrete_write_targets(command, cwd):
             full = target if os.path.isabs(target) else os.path.join(cwd, target) if cwd else target
             if full not in found:
                 found.append(full)
-        if found:
-            return found
+        return found
     return [full_path] if full_path else []
 
 if name == "PreToolUse" and bug_edit and label_store and full_path:

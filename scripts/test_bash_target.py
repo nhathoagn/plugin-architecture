@@ -438,5 +438,50 @@ class HelperFunctions(WriteTargetCase):
         self.assertEqual(2, bash_target.command_index(["A=1", "env", "sed", "-i"]))
 
 
+class ConcreteVsMarkerClassification(WriteTargetCase):
+    def test_php_heredoc_with_docblock_comments_runs_nothing(self):
+        cmd = "php - <<'E'\n/**\n * doc\n */\n$x = 1 / 2;\nE"
+        self.assertEqual("", self.w(cmd))
+        self.assertEqual([], bash_target.concrete_write_targets(cmd, self.root))
+
+    def test_non_script_slash_tokens_are_not_run_as_scripts(self):
+        for cmd in ("/**\n*/\n/", "// comment", "https://example.com/a", "</div>"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual("", self.w(cmd))
+
+    def test_concrete_write_targets_excludes_synthetic_and_unresolved_markers(self):
+        cases = [
+            'echo x > "$F"',
+            "python - <<'E'\nopen(name + '.php', 'w').write('x')\nE",
+            "cd a; cd b; echo x > src/a.tsx",
+            "git stash pop",
+        ]
+        for cmd in cases:
+            with self.subTest(cmd=cmd):
+                self.assertTrue(bash_target.write_targets(cmd, self.root))
+                self.assertEqual([], bash_target.concrete_write_targets(cmd, self.root))
+
+    def test_concrete_write_targets_keeps_parenthesized_route_group_files(self):
+        route_dir = os.path.join(self.root, "(auth)")
+        os.makedirs(route_dir, exist_ok=True)
+        route_file = os.path.join(route_dir, "login.tsx")
+        with open(route_file, "w") as handle:
+            handle.write("export const Login = () => null;\n")
+        subprocess.run(["git", "-C", self.root, "add", "-A"], check=True)
+        subprocess.run(["git", "-C", self.root, "-c", "user.email=t@t", "-c", "user.name=t",
+                        "commit", "-q", "-m", "route group"], check=True)
+        _clear_scope_caches()
+        self.assertEqual(
+            [os.path.normpath(route_file)],
+            [os.path.normpath(p) for p in bash_target.concrete_write_targets('echo x > "(auth)/login.tsx"', self.root)],
+        )
+
+    def test_concrete_write_targets_keeps_nested_real_files_from_sh_c(self):
+        self.assertEqual(
+            [os.path.normpath(self.path(os.path.join("src", "a.tsx")))],
+            [os.path.normpath(p) for p in bash_target.concrete_write_targets('sh -c "echo x > src/a.tsx"', self.root)],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

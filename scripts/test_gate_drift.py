@@ -369,6 +369,43 @@ class GateDriftBehavior(unittest.TestCase):
         with open(self.target, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), TSX)
 
+    def test_synthetic_bash_markers_do_not_consume_bug_file_budget(self):
+        f2 = os.path.join(self.root, "src", "pricing.ts")
+        f3 = os.path.join(self.root, "src", "summary.ts")
+        for p in (f2, f3):
+            with open(p, "w", encoding="utf-8") as handle:
+                handle.write("export const x = 1;\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-m", "budget marker fixture")
+
+        labels = ("Runtime owner: OrderForm\nDecision: extend\nInterface depth: unchanged\n"
+                  "Trigger: apply discount\nExpected: 90\nActual: 100\n"
+                  "Root cause: pricing.ts:applyDiscount skips discount")
+        transcript = write_transcript(self.tmp.name, [user_entry("tổng sai khi có discount\n" + labels)])
+        run(DEVIN_GATE, devin_payload("UserPromptSubmit", prompt="tổng sai khi có discount\n" + labels), self.state)
+
+        marker_cmds = [
+            "python - <<'E'\nopen(name + '.php', 'w').write('x')\nE",
+            "git stash pop",
+            "cd a; cd b; echo x > src/app.tsx",
+        ]
+        for cmd in marker_cmds:
+            self.assertFalse(fe_denied(run(FE_GATE, fe_bash(cmd, self.root, transcript), self.state)))
+            self.assertFalse(devin_blocked(run(DEVIN_GATE, devin_payload(
+                "PreToolUse", tool="exec", tool_input={"command": cmd, "workdir": self.root}
+            ), self.state)))
+
+        for allowed_file in (self.target, f2):
+            self.assertFalse(fe_denied(run(FE_GATE, fe_edit(allowed_file, self.root, transcript), self.state)))
+            self.assertFalse(devin_blocked(run(DEVIN_GATE, devin_edit(allowed_file, self.root), self.state)))
+
+        fe_third = run(FE_GATE, fe_edit(f3, self.root, transcript), self.state)
+        devin_third = run(DEVIN_GATE, devin_edit(f3, self.root), self.state)
+        self.assertTrue(fe_denied(fe_third), fe_third.stdout)
+        self.assertTrue(devin_blocked(devin_third), devin_third.stdout)
+        self.assertIn("2-file budget", fe_third.stdout)
+        self.assertIn("2-file budget", devin_third.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

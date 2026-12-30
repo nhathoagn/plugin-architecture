@@ -11,8 +11,8 @@ const updateSql = ({ table, set, where }) => {
     if (!cond.length) throw new Error(`UPDATE ${table} không có WHERE`);
     return `UPDATE ${table} SET ${Object.entries(set).map(([c, v]) => `${c}=${quote(v)}`).join(', ')} WHERE ${cond.join(' AND ')}`;
 };
-const plain = (v) => {
-    const s = (v ?? '').trim();
+export const plain = (v) => {
+    const s = (v ?? '').trimEnd();
     if (s === 'NULL') return '<null>';
     return s.replace(/^(\d{4}-\d\d-\d\d) 00:00:00(\.0+)?$/, '$1').replace(/^(-?\d+)\.0+$/, '$1');
 };

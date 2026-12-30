@@ -9,7 +9,7 @@ import { alive } from './lib/lock.mjs';
 import { loadModule, openerOf } from './lib/module-config.mjs';
 import { readResults, readRun, runDirOf, stopFile, writeJson } from './lib/run-store.mjs';
 
-const SNAP_AFTER = new Set(['open', 'click', 'enter', 'link', 'f5', 'back', 'snap']);
+const SNAP_AFTER = new Set(['open', 'click', 'enter', 'link', 'f5', 'back', 'forward', 'snap']);
 const [moduleDir, runDir, attempt, shard] = process.argv.slice(2);
 const config = await loadModule(moduleDir);
 const run = readRun(runDir);
@@ -64,6 +64,8 @@ async function play(side, c) {
             if (SNAP_AFTER.has(op)) snaps.push({ after: step, ...(await current.snap()) });
         }
     }
+    const last = c.steps.at(-1);
+    if (!SNAP_AFTER.has(last[0])) snaps.push({ after: last, ...(await current.snap()) });
     await shoot(current.page, `${c.id}-${side.name}-end`);
     await Promise.all(holds);
     for (const [name, tab] of Object.entries(tabs)) if (name !== 'a') await tab.close();

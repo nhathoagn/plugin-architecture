@@ -212,6 +212,68 @@ class ParityRunner(unittest.TestCase):
             console.log(JSON.stringify(changedValues(spec, before, after)));""" % (SCRIPTS / "lib" / "db.mjs").as_uri())
         self.assertEqual(json.loads(out), ["H 1 K=1", "H 1 V=new", "T 1 D_U=<changed>", "T 1 V=b"])
 
+    def diff(self, old, new):
+        empty = {"dialogs": [], "lines": [], "red": [], "dis": [], "shown": [], "table": False, "vals": {}, "rows": [], "popups": [], "errorPage": False, "max": {}}
+        sides = [{"snaps": [{**empty, **snap}]} for snap in (old, new)]
+        out = self.script("import { diffCase } from '%s'; console.log(JSON.stringify(diffCase({ id: 'A' }, ...%s).map((d) => d.facet)));" % (
+            (SCRIPTS / "lib" / "diff.mjs").as_uri(), json.dumps(sides)))
+        return json.loads(out)
+
+    def test_width_and_space_differences_are_reported_on_every_facet(self):
+        for field, facet, wrap in (("lines", "1 message", lambda v: [v]), ("red", "2 red", lambda v: [v]), ("vals", "4 value day", lambda v: {"day": v}),
+                                   ("rows", "5 rows", lambda v: [["a", v]]), ("popups", "7 navigation", lambda v: [{"lines": [v]}]), ("exports", "7 export", lambda v: [{"day": v}])):
+            for other in ("\uff12\uff10", " 20", "20 "):
+                with self.subTest(field=field, other=other):
+                    self.assertEqual(self.diff({field: wrap("20")}, {field: wrap(other)}), [f"{facet} width"])
+            with self.subTest(field=field, other="21"):
+                self.assertEqual(self.diff({field: wrap("20")}, {field: wrap("21")}), [facet])
+            self.assertEqual(self.diff({field: wrap("20")}, {field: wrap("20")}), [])
+
+    def test_a_real_row_difference_is_not_hidden_by_an_earlier_width_difference(self):
+        self.assertEqual(self.diff({"rows": [["1"], ["b"]]}, {"rows": [["\uff11"], ["c"]]}), ["5 rows"])
+
+    def test_db_values_keep_leading_space_and_drop_column_padding(self):
+        out = self.script("import { plain } from '%s'; console.log(JSON.stringify([' 20', '20  ', 'NULL', '5.00'].map(plain)));" % (SCRIPTS / "lib" / "db.mjs").as_uri())
+        self.assertEqual(json.loads(out), [" 20", "20", "<null>", "5"])
+
+    def test_the_state_after_forward_and_after_the_last_step_is_captured(self):
+        for side in ("old", "new"):
+            self.write(f"{side}.mjs", (SIDE % {"side": side}).replace("fail:", "forward: async () => { value = 'x'; },\n        fail:"))
+        last = {**case("LAST"), "steps": [["open", "LAST"], ["set", "f", "x"]]}
+        self.cases([case("FWD", ["forward"], ["set", "f", "1"]), last])
+        done, summary = self.run_all("r1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(sorted(summary["differ"]), ["FWD", "LAST"])
+
+    def test_the_summary_names_uncommitted_code(self):
+        _, summary = self.run_all("r1")
+        self.assertIn("1 file chưa commit", summary["commits"][0])
+        subprocess.run(["git", "-C", str(self.dir), "add", "app"], check=True)
+        subprocess.run(["git", "-C", str(self.dir), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "x"], check=True)
+        _, summary = self.run_all("r2")
+        self.assertRegex(summary["commits"][0], r"^app [0-9a-f]{7,}$")
+
+    def flows(self, flows, skipped=None, ids=("E01", "B01")):
+        self.write("inventory.json", json.dumps([{"file": "dev/A.java", "sha256": "0", "lines": 9, "ids": list(ids)}]))
+        self.write("flows.json", json.dumps({"flows": flows, "skipped": skipped or {}}))
+        return self.node("check-flows.mjs", self.dir)
+
+    def test_flows_pass_when_every_id_and_expectation_is_covered(self):
+        self.cases([case("A", ids=["F01.1"])])
+        flow = {"id": "F01", "action": "open", "from": ["E01"], "expects": [{"id": "F01.1", "text": "empty form", "source": "dev/A.java:3"}]}
+        done = self.flows([flow], {"B01": "dead branch, dev/A.java:7"})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_flows_report_each_kind_of_gap(self):
+        self.cases([case("A", ids=["F01.1", "F99.1"]), case("SKIPPED", ids=["F01.2"])])
+        config = (self.dir / "parity.config.mjs").read_text(encoding="utf-8")
+        self.write("parity.config.mjs", config.replace("processMb: 1", "skip: { SKIPPED: 'no data' }, processMb: 1"))
+        flow = {"id": "F01", "action": "open", "from": ["E01", "E77"], "expects": [{"id": "F01.1", "text": "empty form", "source": ""}, {"id": "F01.2", "text": "title", "source": "run r1"}]}
+        done = self.flows([flow])
+        self.assertEqual(done.returncode, 1, done.stderr)
+        for line in ("chưa gắn flow: B01", "không có trong inventory.json: E77", "chưa có case: F01.2", "thiếu nguồn: F01.1", "case trỏ tới ID không tồn tại: F99.1"):
+            self.assertIn(line, done.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

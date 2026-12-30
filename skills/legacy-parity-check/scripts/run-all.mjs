@@ -2,10 +2,10 @@
 import { spawn } from 'node:child_process';
 import { existsSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { freemem } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { codeSignature, shortHash } from './lib/code-state.mjs';
+import { codeSignature, commitOf, shortHash } from './lib/code-state.mjs';
 import { assertLocalDocker } from './lib/db-drivers.mjs';
 import { openDb } from './lib/db.mjs';
 import { openGaps } from './lib/diff.mjs';
@@ -48,12 +48,13 @@ async function recover(holder) {
     }
 }
 
+const commits = () => config.code.map((p) => `${relative(config.dir, p).replaceAll('\\', '/')} ${commitOf(p)}`);
 const oldDataOf = async (log) => (config.db ? shortHash(await openDb(config.db, { log, baseline: '' }).oldSignature()) : 'no-db');
 
 async function startRun(name) {
     const { chosen, full } = chooseCases(config, opt);
     const dir = createRun(config, name, {});
-    const info = { module: config.name, day: today, started: new Date().toISOString(), full: full && !opt.only, only: opt.only, reuse: opt.reuse, code: codeSignature(config.code), oldData: await oldDataOf(join(dir, 'db-writes.log')), cases: chosen.map((c) => c.id), attempt: 1 };
+    const info = { module: config.name, day: today, started: new Date().toISOString(), full: full && !opt.only, only: opt.only, reuse: opt.reuse, code: codeSignature(config.code), commits: commits(), oldData: await oldDataOf(join(dir, 'db-writes.log')), cases: chosen.map((c) => c.id), attempt: 1 };
     return { dir, info, todo: chosen };
 }
 
@@ -100,7 +101,7 @@ function summarize(dir, info, { times, failed }) {
     const complete = !missing.length && !errors.length && !failed.length && !stopped;
     const seconds = (info.seconds ?? 0) + times.reduce((n, t) => n + t.seconds, 0);
     const summary = {
-        name: dir, complete, conclusive: complete && info.full && !results.some((r) => r.oldFrom), stopped, failed, seconds, times,
+        name: dir, commits: info.commits, complete, conclusive: complete && info.full && !results.some((r) => r.oldFrom), stopped, failed, seconds, times,
         cases: results.length, missing: missing.length, errors,
         differ: results.filter((r) => openGaps(r.diff).length).map((r) => r.id),
         reusedOld: results.filter((r) => r.oldFrom).length,
@@ -115,6 +116,7 @@ function summarize(dir, info, { times, failed }) {
 function print(s) {
     const strays = Object.entries(s.left).filter(([, v]) => JSON.stringify(v).includes('STRAY')).map(([id]) => id);
     console.log(`case ${s.cases}, thiếu ${s.missing}, lỗi chạy ${s.errors.length}, lệch ${s.differ.length}, dùng lại hệ cũ ${s.reusedOld}, ${s.seconds}s`);
+    for (const c of s.commits ?? []) console.log(`code đã đo: ${c}`);
     if (s.stopped) console.log(`DỪNG GIỮA CHỪNG: ${s.stopped}`);
     if (s.failed.length) console.log(`nhóm hỏng: ${s.failed.join(', ')}`);
     if (s.errors.length) console.log(`lỗi chạy: ${s.errors.join(', ')}`);

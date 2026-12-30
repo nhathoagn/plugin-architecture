@@ -12,6 +12,7 @@ Mỗi module có một thư mục (mặc định `works/parity/{GROUP}/`) gồm 
 | Dùng lại hệ cũ | thêm `--reuse r1` |
 | Chỉ hệ mới | thêm `--only new` |
 | Chạy tiếp lượt bị ngắt | `node run-all.mjs <module> --resume r1` |
+| Kiểm độ phủ expected | `node check-flows.mjs <module>` (exit 1 khi còn thiếu) |
 | So hai lượt | `node compare-runs.mjs <module> r1 r2` (exit 1 khi có case đổi) |
 | Báo cáo | `node report-html.mjs <module> r2 <file.html> [--before r1]` |
 
@@ -69,10 +70,33 @@ export default {
 | `causes[]` | `key, title, effect, cases`, thêm `cr`, `decided` (ngày người dùng chốt giữ), `ask` (câu cần chốt), `againstCr` (case giống hệ cũ nhưng trái CR) |
 | `storyOf(c)`, `translate(line)` | Chữ cho báo cáo. `translate` trả `undefined` khi chưa có bản dịch, báo cáo sẽ dừng và liệt kê |
 
+## `inventory.json` và `flows.json`
+
+Đặt cạnh `parity.config.mjs`. `check-flows.mjs` đọc cả hai.
+
+```json
+[{ "file": "dev/java/XX1010.java", "sha256": "…", "lines": 420, "ids": ["E05", "B12", "B13"] }]
+```
+
+```json
+{
+  "flows": [{
+    "id": "F06", "action": "Bấm 削除", "from": ["E05", "B12"],
+    "expects": [
+      { "id": "F06.1", "text": "Đơn đã khoá: hiện message M0012, không ghi DB", "source": "dev/java/XX1010.java:210" },
+      { "id": "F06.2", "text": "Sau lỗi, ô đơn hàng giữ chữ đã gõ", "source": "lượt r1, case XX1010-DEL-1" }
+    ]
+  }],
+  "skipped": { "B13": "không tới được, dev/java/XX1010.java:230" }
+}
+```
+
+Case trong `skip` không được tính là đã phủ.
+
 ## Case
 
 ```js
-{ id: 'XX1010-DEL-1', sid: 'XX1010', title: 'Xoá đơn đã khoá', ids: ['E05', 'B12'],
+{ id: 'XX1010-DEL-1', sid: 'XX1010', title: 'Xoá đơn đã khoá', ids: ['F06.1', 'F06.2'],
   orders: ['1001'],
   fixture: [{ table: 'ORDERS', set: { LOCKED: '1' }, where: { ORDER_NO: '1001' } }],
   steps: [['open', 'XX1010'], ['set', 'orderNo', '1001'], ['click', 'delete', ['ok']]] }
@@ -80,12 +104,16 @@ export default {
 
 - `orders`: mọi giá trị `groupColumn` mà case có thể ghi. Bộ chạy lưu giá trị gốc, so cột đã ghi, rồi trả lại bằng `UPDATE`. Dòng mới và dòng mất không trả lại được: chúng nằm ở `left` trong `summary.json`.
 - `fixture`, `cleanup`: `UPDATE` trước và sau case. Case đổi master bắt buộc có `cleanup`.
-- `allow`: `{ '5 rows': 'CR-12' }` hoặc `{ '2:5 rows': 'CR-12' }` (có số bước).
+- `ids`: dòng expected trong `flows.json`, hoặc ID trong `inventory.json`.
+- `allow`: `{ '5 rows': 'CR-12' }` hoặc `{ '2:5 rows': 'CR-12' }` (có số bước). Khác biệt chỉ về toàn góc hoặc khoảng trắng có tên riêng, vd `'5 rows width'`, và cần mục riêng.
 - Case một phía: thêm `side: 'new'` và `expect({ snaps, db, at, want, says })`.
-- Bước có sẵn: `sql`, `hold` (giữ khoá 5 giây), `tab`, `only`, `snap`. Bước khác gọi hàm cùng tên của adapter. Trạng thái được chụp sau `open`, `click`, `enter`, `link`, `f5`, `back`, `snap`.
+- Bước có sẵn: `sql`, `hold` (giữ khoá 5 giây), `tab`, `only`, `snap`. Bước khác gọi hàm cùng tên của adapter. Trạng thái được chụp sau `open`, `click`, `enter`, `link`, `f5`, `back`, `forward`, `snap`, và sau bước cuối của case. Bước khác ở giữa case thì thêm `snap` ngay sau nó.
 
 ## Adapter
 
 Hàm `open` nhận `browser`, đăng nhập, trả về object có `page`, `name` (`old` / `new`), `second()` (mở tab), `close()`, `snap()` và các bước của case. `hooks: {}` là tuỳ chọn: bộ chạy gán `hooks.dialog(page)` để chụp hộp thoại vẽ trong trang.
 
-`snap()` trả: `dialogs`, `lines`, `red`, `dis`, `shown` (mảng), `table`, `errorPage` (boolean), `vals`, `max` (object theo tên ô), `rows` (mảng dòng), `popups`. Gọi `snap()` xong thì `dialogs` và `popups` về rỗng.
+`snap()` trả: `dialogs`, `lines`, `red`, `dis`, `shown` (mảng), `table`, `errorPage` (boolean), `vals`, `max` (object theo tên ô), `rows` (mảng dòng), `popups`, và `exports` khi màn có xuất file. Gọi `snap()` xong thì `dialogs`, `popups` và `exports` về rỗng.
+
+- Trả chữ gốc của màn. Không trim, không đổi toàn góc, không gộp khoảng trắng.
+- `exports`: mảng `{ params, lines }` của mỗi batch hoặc file mới kể từ lần `snap()` trước. `snap()` tự tìm batch mới, không chờ case gọi. Nhờ vậy CSV tạo từ URL, F5 hay Back cũng được so. Bỏ mã batch và giờ chạy khỏi giá trị trả về.

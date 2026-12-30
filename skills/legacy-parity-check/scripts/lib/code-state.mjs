@@ -12,5 +12,15 @@ function stateOf(folder) {
     return [git(folder, 'ls-files', '-s', '--', '.'), ...contents].join('\n');
 }
 
+const headOf = (folder) => {
+    try { return git(folder, 'rev-parse', '--short', '--verify', '--quiet', 'HEAD').trim(); } catch { return 'chưa có commit'; }
+};
+
+export function commitOf(folder) {
+    const waiting = git(folder, 'status', '--porcelain', '-uall', '--', '.').split('\n').filter(Boolean).length;
+    const commit = headOf(folder);
+    return `${commit}${waiting ? `, ${waiting} file chưa commit` : ''}`;
+}
+
 export const codeSignature = (folders) => shortHash(folders.map(stateOf).join('\n'));
 export const filesSignature = (files) => shortHash(files.map((f) => readFileSync(f, 'utf8')).join('\n'));

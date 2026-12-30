@@ -1,6 +1,6 @@
 # fe-kit
 
-![version](https://img.shields.io/badge/version-1.59.0-blue)
+![version](https://img.shields.io/badge/version-1.60.0-blue)
 ![hosts](https://img.shields.io/badge/hosts-Claude%20Code%20%7C%20Devin%20%7C%20omp-6e56cf)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
@@ -127,7 +127,7 @@ và hệ mới (`§B`), đọc trọn từng file từ đầu đến cuối thay
 Có hai chế độ. **Đủ** (mặc định) soát cả màn. **Chỉ validate** so message, ô lỗi, item và behavior sau
 submit của một màn hoặc luồng, theo [`references/validation.md`](skills/legacy-parity-check/references/validation.md).
 
-Lập ma trận case cố định, chạy thật cả hai hệ bằng bộ chạy có sẵn, rồi tìm chỗ sót một vòng.
+Viết expected theo từng flow (`flows.json`), lập ma trận case cố định, chạy thật cả hai hệ bằng bộ chạy có sẵn, rồi tìm chỗ sót một vòng.
 Bộ chạy (`skills/legacy-parity-check/scripts/`, cần Node 20 trở lên) giữ khóa theo DB, trả lại dữ liệu
 test, chạy tiếp khi bị ngắt, dùng lại kết quả hệ cũ và dừng khi code đổi. Mỗi module chỉ viết cấu hình,
 case và adapter, theo [`references/parity-config.md`](skills/legacy-parity-check/references/parity-config.md).

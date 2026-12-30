@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.60.0
+
+- **Expected behavior per flow before cases (`skills/legacy-parity-check/SKILL.md` §5.2):** `flows.json` groups inventory IDs by user action or batch and lists short expected lines with a source. New `scripts/check-flows.mjs` lists IDs without a flow, lines without a source, and lines without a case. `ĐẠT` now requires it to exit 0. The diff between the two systems still decides the verdict.
+- **Strict diff (`scripts/lib/diff.mjs`, `scripts/lib/db.mjs`):** Full-width, half-width, and space differences are now reported on every facet as `<facet> width`. Before this, field values, rows, and error fields hid them. Database values keep leading spaces. Existing modules may show new differences.
+- **Missed states and exports (`scripts/run-cases.mjs`, `scripts/lib/diff.mjs`):** The runner captures the screen after `forward` and after the last step of a case. A new `7 export` facet compares `exports` from the adapter's `snap()`, so files created from a URL, F5, or Back are compared too.
+- The run summary names the measured commit and the number of uncommitted files.
+- Legacy behavior is the default answer. Ask the user only about conflicting CRs, clear legacy bugs, or behavior the new system cannot reproduce.
+- Version `1.60.0` synced across `package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.devin-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `README.md`, and `CODEMAP.md`.
+
 ## 1.59.0
 
 - **`skills/legacy-parity-check/SKILL.md`:** Merge the standalone `legacy-parity-validation` skill as a validate-only mode. It compares messages, error fields, screen items, and behavior after submit for one screen or flow, and accepts a flow without a `{SID}`. The full check stays the default.

@@ -1,7 +1,12 @@
 const half = (s) => (typeof s === 'string' ? s.normalize('NFKC').replace(/\s+/g, ' ').trim() : s);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const soften = (v) => (Array.isArray(v) ? v.map(soften) : half(v));
+const soften = (v) => {
+    if (Array.isArray(v)) return v.map(soften);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, soften(x)]));
+    return half(v);
+};
 const softSame = (a, b) => same(soften(a), soften(b));
+const named = (facet, x, y) => (softSame(x, y) ? `${facet} width` : facet);
 
 const facetsOf = (s) => ({
     '1 message': [...s.dialogs, ...s.lines],
@@ -12,26 +17,27 @@ const facetsOf = (s) => ({
     '4 values': s.vals,
     '5 rows': s.rows,
     '7 navigation': { popups: s.popups, errorPage: s.errorPage },
+    '7 export': s.exports ?? [],
 });
 
 function valueGaps(x, y) {
     return [...new Set([...Object.keys(x), ...Object.keys(y)])]
-        .filter((name) => half(x[name] ?? '') !== half(y[name] ?? ''))
-        .map((name) => [`4 value ${name}`, name in x ? x[name] : '(ẩn)', name in y ? y[name] : '(ẩn)']);
+        .filter((name) => (x[name] ?? '') !== (y[name] ?? ''))
+        .map((name) => [named(`4 value ${name}`, x[name] ?? '', y[name] ?? ''), name in x ? x[name] : '(ẩn)', name in y ? y[name] : '(ẩn)']);
 }
 
 function rowGap(facet, x, y) {
-    if (softSame(x, y)) return [];
-    const at = x.findIndex((r, k) => !softSame(r, y[k]));
+    if (same(x, y)) return [];
+    const alike = softSame(x, y) ? same : softSame;
+    const at = x.findIndex((r, k) => !alike(r, y[k]));
     const k = at < 0 ? x.length : at;
-    return [[facet, { count: x.length, at: k, row: x[k] }, { count: y.length, at: k, row: y[k] }]];
+    return [[named(facet, x, y), { count: x.length, at: k, row: x[k] }, { count: y.length, at: k, row: y[k] }]];
 }
 
 function gapsOf(facet, x, y) {
     if (facet === '4 values') return valueGaps(x, y);
     if (facet.startsWith('5')) return rowGap(facet, x, y);
-    if (!softSame(x, y)) return [[facet, x, y]];
-    return facet === '1 message' && !same(x, y) ? [['1 message width', x, y]] : [];
+    return same(x, y) ? [] : [[named(facet, x, y), x, y]];
 }
 
 function lengthGaps(x, y) {

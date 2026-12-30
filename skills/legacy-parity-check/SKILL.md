@@ -1,6 +1,6 @@
 ---
 name: legacy-parity-check
-description: Soát khác biệt hệ cũ ↔ hệ mới (legacy parity check) cho một hoặc nhiều mã màn hình `{SID}`, tìm hết lỗi trong một đợt — kiểm kê và đọc trọn file hai hệ, lập ma trận case cố định (thứ tự xử lý, hai lỗi cùng lúc, event × trạng thái, chuỗi thao tác, đồng thời, giá trị biên), chạy thật cả hai hệ bằng script tự diff, tìm chỗ sót một vòng rồi báo NG theo nguyên nhân gốc. Có chế độ chỉ validate: so message, ô lỗi, item màn hình và behavior sau submit của một màn hoặc luồng. Không sửa code. Dùng khi được yêu cầu "parity check", "check parity", "soát khác biệt hệ cũ hệ mới", "so hệ cũ với hệ mới", "đối chiếu legacy", "tìm hết lỗi parity", "chạy lại parity", "kiểm tra parity", "so sánh validate hệ cũ/hệ mới", "đối chiếu message lỗi", "validation parity report", hoặc truyền mã màn hình (vd `DA2010`, `CA3020`, `DA2010, DA2020, DA2030`) để soát parity.
+description: Soát khác biệt hệ cũ ↔ hệ mới (legacy parity check) cho một hoặc nhiều mã màn hình `{SID}`, tìm hết lỗi trong một đợt — kiểm kê và đọc trọn file hai hệ, viết expected theo từng flow, lập ma trận case cố định (thứ tự xử lý, hai lỗi cùng lúc, event × trạng thái, chuỗi thao tác, đồng thời, giá trị biên), chạy thật cả hai hệ bằng script tự diff, tìm chỗ sót một vòng rồi báo NG theo nguyên nhân gốc. Có chế độ chỉ validate: so message, ô lỗi, item màn hình và behavior sau submit của một màn hoặc luồng. Không sửa code. Dùng khi được yêu cầu "parity check", "check parity", "soát khác biệt hệ cũ hệ mới", "so hệ cũ với hệ mới", "đối chiếu legacy", "tìm hết lỗi parity", "chạy lại parity", "kiểm tra parity", "so sánh validate hệ cũ/hệ mới", "đối chiếu message lỗi", "validation parity report", hoặc truyền mã màn hình (vd `DA2010`, `CA3020`, `DA2010, DA2020, DA2030`) để soát parity.
 ---
 
 # legacy-parity-check — soát khác biệt hệ cũ ↔ hệ mới theo mã màn hình
@@ -18,12 +18,14 @@ Mục tiêu: tìm hết khác biệt trong **một đợt**. Gặp lỗi thì gh
    - Nơi lưu spec, CR, thiết kế, hướng dẫn so SQL (vd `works/screens/{SID}.yaml`, `works/design/{SID}.md`, `docs/sql-parity.md`).
    - Host/môi trường staging/prod bị cấm gửi request và cổng chạy thử local của hệ cũ / hệ mới (vd `:8080` và `:5173`).
 3. **Chốt CR trước khi lập ma trận.** Tra nguồn CR chuẩn theo rule dự án (vd tài liệu dự án qua MCP) rồi tới khối `cr:` trong yaml. Ghi mã CR, nội dung, nguồn vào `cr.json`. Hai nguồn lệch nhau thì gom lại hỏi người dùng một lần.
+   **Mặc định là như hệ cũ, không hỏi.** Chỉ hỏi khi CR mâu thuẫn với nhau hoặc với quyết định trước, khi hệ cũ rõ ràng lỗi, hoặc khi hệ mới không thể làm giống. Mỗi câu hỏi nêu hành vi hệ cũ đã đo và đề xuất.
 4. **Kiểm tra môi trường trước khi đọc code.** Hai hệ mở được và đăng nhập được, DB của cả hai là local, không lượt nào khác đang dùng cùng DB, đủ RAM. Có bộ chạy (§5.3) thì dùng `run-all.mjs <module> --check`: script giữ file khóa theo DB và tự trả lại dữ liệu của lượt bị ngắt. Chạy hệ mới từ một worktree hoặc bản build riêng, để phiên khác sửa code không làm hỏng lượt chạy. Không đạt thì báo người dùng ngay, không thay chạy thật bằng đọc code.
+5. **Đề nghị người dùng commit code hệ mới, adapter, case và `flows.json` trước lượt chốt.** Bộ chạy in commit đã đo và số file chưa commit. Ghi dòng đó vào báo cáo. Code chưa commit có thể mất hoặc đổi giữa hai lần đo, khi đó kết quả không còn giá trị.
 
 ## 1. Đầu vào và chuẩn hoá biến
 
 - **Bắt buộc:** Một hoặc nhiều mã màn hình `{SID}` (vd `DA2010` hoặc `DA2010, DA2020, DA2030`). Chế độ chỉ validate nhận thêm tên luồng không có mã (vd đăng nhập, đổi mật khẩu).
-- **Chạy lại:** Màn đã có ma trận từ lần trước (sau khi sửa lỗi) → dùng lại ma trận và script cũ, chạy lại theo 3 tầng (§8). Đọc lại trọn các file có hash khác `inventory.json` (§5.1), thêm case cho nhánh mới. Không kiểm kê hay đọc lại từ đầu. Case từ `Khớp` thành `Khác — NG` ghi là **regression**.
+- **Chạy lại:** Màn đã có ma trận từ lần trước (sau khi sửa lỗi) → dùng lại `flows.json`, ma trận và script cũ, chạy lại theo 3 tầng (§8). Đọc lại trọn các file có hash khác `inventory.json` (§5.1), thêm case cho nhánh mới. Không kiểm kê hay đọc lại từ đầu. Case từ `Khớp` thành `Khác — NG` ghi là **regression**.
 - **Tuỳ chọn:** Figma / ảnh thiết kế màn, phạm vi ưu tiên, tài liệu thiết kế màn.
 - Từ mỗi `{SID}`, tự suy các biến dùng xuyên suốt báo cáo:
   - `{GROUP}`: 4 ký tự đầu viết hoa (vd `DA2010` → `DA20`).
@@ -41,7 +43,7 @@ Mục tiêu: tìm hết khác biệt trong **một đợt**. Gặp lỗi thì gh
 Ghi chế độ đã chọn ở đầu báo cáo. Chế độ chỉ validate theo §0, §3 và [`references/validation.md`](references/validation.md), với các điểm khác sau:
 
 - Chỉ kiểm kê và đọc trọn các file có validate, message và xử lý submit ở hai hệ, gồm cả framework (§A3). Ghi rõ phần không đọc.
-- Chỉ lập danh sách `V`, `M` và các nhánh `B`, `N` thuộc validate hoặc submit. Bỏ §5.4.
+- Chỉ lập danh sách `V`, `M` và các nhánh `B`, `N` thuộc validate hoặc submit. Bỏ `flows.json` và §5.4.
 - Được chạy tay trên trình duyệt. Dùng bộ chạy ở §5.3 khi module đã có sẵn cấu hình.
 - Báo cáo theo §5 của `references/validation.md`, thay cho §7. HTML kèm ảnh chỉ làm khi được yêu cầu.
 - Kết quả ghi `ĐẠT (chỉ validate)` hoặc `CHƯA ĐẠT (chỉ validate)`. Không dùng nó để kết luận cả màn đã soát xong.
@@ -102,16 +104,25 @@ Trước khi đọc chi tiết, lập danh sách file đầy đủ theo khung �
 4. Ghi `inventory.json`: mỗi file đã đọc một mục gồm đường dẫn, SHA-256, số dòng, các ID lấy từ file đó. Lần chạy lại dùng file này để biết phần nào cần đọc lại.
 5. Agent con chỉ nhận file chưa có trong `inventory.json` hoặc đã đổi hash. Agent trả về ID kèm `path:line`, không trả nguyên code.
 
-### 5.2 Lập ma trận case (ghi file trước khi chạy)
+### 5.2 Viết expected theo flow, rồi lập ma trận case (ghi file trước khi chạy)
 
-Mỗi ID có ít nhất một case. **Một case phủ được nhiều ID thì gộp**, không viết case trùng. Ngoài case đơn, xét đủ các nhóm sau:
+**Flow** là một hành động của người dùng trên màn, một cách mở màn, hoặc một batch. Ghi `flows.json` cạnh ma trận, định dạng ở [`references/parity-config.md`](references/parity-config.md):
+
+1. Mỗi flow liệt kê các ID ở §5.1 thuộc về nó (`from`), và các dòng expected theo thứ tự xử lý: kiểm tra, message, dữ liệu ghi, trạng thái màn sau đó.
+2. Mỗi dòng expected ngắn, có ID (`F06.1`) và nguồn: `path:line`, lượt chạy hệ cũ, hoặc mã CR. CR đã duyệt thay dòng của hệ cũ, và nguồn ghi mã CR.
+3. ID không thuộc flow nào thì ghi vào `skipped` kèm lý do.
+4. Chạy `check-flows.mjs <module>`. Script báo ID chưa gắn flow, dòng thiếu nguồn, và dòng chưa có case. Sửa tới khi exit 0.
+
+Expected đọc từ code là **giả thuyết**. Kết quả chạy hệ cũ khác dòng expected thì sửa dòng đó theo kết quả chạy. Không viết chương trình mô phỏng màn hình từ expected: kết luận vẫn lấy từ diff giữa hai hệ. Script không thấy được nhánh mà người đọc bỏ sót khỏi `inventory.json`, nên §5.4 vẫn bắt buộc.
+
+Mỗi dòng expected có ít nhất một case (`ids` của case trỏ tới dòng đó). **Một case phủ được nhiều ID thì gộp**, không viết case trùng. Ngoài case đơn, xét đủ các nhóm sau:
 
 | Nhóm | Case cần có |
 |---|---|
 | a. Thứ tự xử lý | Với mỗi event, ghi chuỗi bước của từng hệ (chuẩn hoá, đảo ngày, validate, confirm, khoá form, check nghiệp vụ, ghi, vẽ lại màn). Tạo case cho mỗi chỗ lệch thứ tự |
 | b. Hai lỗi cùng lúc | Một case cho mỗi cặp **tầng** lỗi kề nhau, và cho các ô có validate liên quan nhau. Không ghép mọi cặp ô |
 | c. Event × trạng thái | Mỗi event ở các trạng thái `S` có thể làm kết quả khác đi. Trạng thái cho cùng kết quả thì lấy một đại diện. Luôn có: sau tìm, sau lỗi nhập, sau lỗi nghiệp vụ, sau ghi thành công |
-| d. Chuỗi thao tác | Đổi điều kiện sau khi tìm rồi ghi, bấm lần 2, lỗi → sửa → bấm lại, F5 / Back khi màn giữ trạng thái |
+| d. Chuỗi thao tác | Đổi điều kiện sau khi tìm rồi ghi, bấm lần 2, lỗi → sửa → bấm lại, F5 / Back / Forward khi màn giữ trạng thái, mở thẳng URL có event |
 | e. Đồng thời | Chỉ cho event ghi DB: hai tab cùng ghi một bản ghi; dữ liệu đổi giữa lúc tìm và lúc ghi |
 | f. Giá trị biên | Theo **loại** ô, không lặp cho từng ô cùng loại và cùng rule: rỗng, max / max+1, toàn góc, ngày sai / ngược, số lẻ cần làm tròn, NULL trong DB, 0 / 1 / nhiều dòng |
 | g. Quyền | Mỗi mức quyền mà code có phân nhánh |
@@ -131,8 +142,8 @@ Nhóm không áp dụng cho màn thì ghi một dòng lý do cho cả nhóm.
    4. giá trị các ô sau thao tác
    5. dữ liệu kết quả và thứ tự dòng
    6. các cột DB đã ghi
-   7. điều hướng, popup, file xuất
-4. Diff chỉ bỏ qua khác biệt có trong danh sách loại trừ. Mỗi mục loại trừ ghi mã CR hoặc "UI thuần" kèm lý do.
+   7. điều hướng, popup, file xuất (gồm cả tham số batch và nội dung file)
+4. Diff so **nguyên văn**. Chỗ chỉ khác toàn góc / nửa góc hoặc khoảng trắng có hậu tố `width` ở tên mặt, và vẫn là khác biệt. Adapter trả chữ gốc, không trim, không chuẩn hoá. Diff chỉ bỏ qua khác biệt có trong danh sách loại trừ. Mỗi mục loại trừ ghi mã CR hoặc "UI thuần" kèm lý do.
 5. Case ghi DB chạy tuần tự. Chỉ việc đọc file mới giao cho nhiều agent song song.
 6. Giữ thời gian chạy ngắn mà không bỏ case. Bộ chạy đã lo chia nhóm, dùng lại hệ cũ, chạy tiếp (`--resume`), dừng khi code đổi và in 10 case chậm nhất. Phần còn lại:
    - Chạy nền bằng một lệnh. Chỉ đọc dòng tổng, case lệch, và `compare-runs.mjs` để thấy case đổi kết quả.
@@ -154,7 +165,7 @@ Gom NG theo nguyên nhân gốc. Với mỗi nguyên nhân, tìm mọi chỗ kh�
 ## 6. Điều kiện hoàn thành
 
 1. Mọi case trong ma trận đã chạy trên cả hai hệ, hoặc đã có kết luận `theo code` (§3).
-2. Mọi nhánh `B` và `N` có mã case, hoặc có lý do không tới được kèm `path:line`.
+2. `check-flows.mjs` exit 0: mọi ID thuộc một flow hoặc có lý do bỏ qua kèm `path:line`, và mọi dòng expected có nguồn và có case.
 3. Đã xong §5.4.
 
 Đủ thì ghi **`ĐẠT`**. Thiếu thì ghi **`CHƯA ĐẠT`** kèm danh sách còn thiếu. `ĐẠT` nói về độ đầy đủ của lần soát, không có nghĩa là NG = 0. Không viết "đã hết lỗi" hay "khớp 100%". Đủ điều kiện thì dừng, không tự thêm vòng kiểm tra.
@@ -165,7 +176,7 @@ Chỉ làm khi người dùng yêu cầu: đo coverage bằng công cụ, cài l
 
 Ghi vào `{thư mục báo cáo}/report.md`, cạnh ma trận, script và JSON kết quả:
 
-1. **Kết quả §6:** `ĐẠT` / `CHƯA ĐẠT`, số case, số NG.
+1. **Kết quả §6:** `ĐẠT` / `CHƯA ĐẠT`, số case, số NG, commit đã đo, số file chưa commit.
 2. **Tóm tắt kiểm kê & §A7:** File đọc bổ sung ngoài §A (nếu có) và sai lệch giữa `works/screens/{SID}.yaml` với code hệ cũ (nếu có).
 3. **Bảng đối chiếu cho từng `{SID}`**, chia 4 mảng ở §2. Bảng này chỉ ghi case **không** `Khớp`. Case `Khớp` nằm trong file ma trận với mã case và kết quả, không chép lại:
 

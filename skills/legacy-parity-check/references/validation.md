@@ -1,6 +1,6 @@
 # Case validate, message và lỗi hệ thống
 
-Dùng cho cả hai chế độ ở §1.1 của `SKILL.md`. Chế độ **đủ** dùng §1–§4 để lập và chạy case cho các ID `V`, `M` và nhóm f. Chế độ **chỉ validate** dùng cả file.
+Dùng cho cả hai chế độ ở §1.1 của `SKILL.md`. Chế độ **đủ** dùng §1 làm danh sách câu hỏi khi ghép cặp các bước kiểm tra và message (§5.2 của `SKILL.md`), không sinh case cho mọi dòng. §2–§4 dùng khi chạy case. Chế độ **chỉ validate** dùng cả file.
 
 ## 1. Ma trận case
 

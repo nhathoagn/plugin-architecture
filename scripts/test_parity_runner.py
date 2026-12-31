@@ -1,4 +1,5 @@
-"""Tests for skills/legacy-parity-check/scripts: scope, locks, stop, resume, and reuse of legacy results."""
+"""Tests for skills/legacy-parity-check/scripts: scope, locks, stop, resume, reuse of legacy results, and the gates before and after a run."""
+import hashlib
 import json
 import os
 import subprocess
@@ -7,6 +8,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "skills" / "legacy-parity-check" / "scripts"
 CONFIG = """
@@ -44,9 +46,12 @@ def case(cid, *steps, **extra):
 
 
 class Ok(BaseHTTPRequestHandler):
+    body = b""
+
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
+        self.wfile.write(self.body)
 
     def log_message(self, *_):
         pass
@@ -253,26 +258,141 @@ class ParityRunner(unittest.TestCase):
         _, summary = self.run_all("r2")
         self.assertRegex(summary["commits"][0], r"^app [0-9a-f]{7,}$")
 
-    def flows(self, flows, skipped=None, ids=("E01", "B01")):
-        self.write("inventory.json", json.dumps([{"file": "dev/A.java", "sha256": "0", "lines": 9, "ids": list(ids)}]))
-        self.write("flows.json", json.dumps({"flows": flows, "skipped": skipped or {}}))
-        return self.node("check-flows.mjs", self.dir)
+    def test_a_dev_server_run_is_never_conclusive(self):
+        page = b'<script type="module" src="/@vite/client"></script>'
+        with mock.patch.object(Ok, "body", page):
+            done, summary = self.run_all("r1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((summary["complete"], summary["devServer"], summary["conclusive"]), (True, True, False))
+        self.assertIn("bản build production", done.stdout)
 
-    def test_flows_pass_when_every_id_and_expectation_is_covered(self):
-        self.cases([case("A", ids=["F01.1"])])
-        flow = {"id": "F01", "action": "open", "from": ["E01"], "expects": [{"id": "F01.1", "text": "empty form", "source": "dev/A.java:3"}]}
-        done = self.flows([flow], {"B01": "dead branch, dev/A.java:7"})
+    def plan(self, **changes):
+        """A module that passes every gate up to the freeze; `changes` replaces whole files or keys."""
+        code = {"app/Old.java": "HttpSession s = request.getSession();\n", "app/Screen.tsx": "const [open, setOpen] = useState(false);\n", "app/main.tsx": "retry()\n", **changes.get("code", {})}
+        for name, body in code.items():
+            self.write(name, body)
+        entry = lambda file, side, role, ids: {"file": file, "side": side, "role": role, "ids": ids, "lines": 1, "sha256": hashlib.sha256((self.dir / file).read_bytes()).hexdigest()}
+        inventory = [entry("app/Old.java", "old", "own", ["E01"]), entry("app/Screen.tsx", "new", "own", ["N01"]), entry("app/main.tsx", "new", "startup", ["N02"])]
+        self.write("inventory.json", json.dumps(changes.get("inventory", lambda x: x)(inventory)))
+        both = {"text": "form is empty", "at": "app/x:1"}
+        flows = {
+            "flows": [{
+                "id": "F01", "action": "press Back", "from": ["E01", "N01", "N02"],
+                "steps": [{"id": "F01.1", "kind": "read", "old": both, "new": both, "verdict": "same"}],
+                "cells": {"S01": {"old": "closed", "new": "open", "at": "app/Screen.tsx:1", "verdict": "differ"}},
+                "still": {"ids": ["S02"], "why": "Back does not touch the session"},
+            }],
+            "states": [{"id": "S01", "name": "popup", "at": ["app/Screen.tsx:1"]}, {"id": "S02", "name": "session", "at": ["app/Old.java:1"]}],
+        }
+        changes.get("flows", lambda x: None)(flows)
+        self.write("flows.json", json.dumps(flows))
+        self.write("cr.txt", changes.get("source", "1. label\n2. other table\n"))
+        rows = [{"code": "CR-1", "applies": True, "source": "cr.txt:1"}, {"code": "CR-2", "applies": False, "source": "cr.txt:2", "why": "screen does not read it"}]
+        self.write("cr.json", json.dumps({"sources": [{"file": "cr.txt", "item": r"^(\d+)\.", "prefix": "CR-"}], "rows": changes.get("rows", rows)}))
+        self.write("platform.json", json.dumps(changes.get("platform", [{"id": "PL1", "rule": "Back changes the page", "verdict": "differ", "source": "run p1"}])))
+        config = CONFIG % self.server.server_port
+        extra = "own: ['app/Old.java', 'app/Screen.tsx'], startup: ['app/main.tsx'], platform: './platform.json',"
+        self.write("parity.config.mjs", config.replace("name: 'FAKE',", f"name: 'FAKE', {extra} {changes.get('config', '')}"))
+        self.cases(changes.get("cases", [case("A", ["set", "f", "x"], ids=["F01.S01"])]))
+
+    def gate(self, *args):
+        return self.node("check-flows.mjs", self.dir, *args)
+
+    def assertGap(self, line, *args, **changes):
+        self.plan(**changes)
+        done = self.gate(*args)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn(line, done.stdout)
+
+    def test_a_complete_module_freezes_and_then_passes(self):
+        self.plan()
+        before = self.gate()
+        self.assertEqual(before.returncode, 1, before.stderr)
+        self.assertIn("chưa đóng băng", before.stdout)
+        frozen = self.gate("--freeze")
+        self.assertEqual(frozen.returncode, 0, frozen.stdout + frozen.stderr)
+        after = self.gate()
+        self.assertEqual(after.returncode, 0, after.stdout + after.stderr)
+        self.assertIn("đã trả lời 2/2 ô (1 ô ghi không đổi)", after.stdout)
+        self.assertNotEqual(self.gate("--freeze").returncode, 0)
+
+    def test_every_cr_item_needs_its_own_row(self):
+        self.assertGap("mục CR chưa có dòng: CR-3", source="1. a\n2. b\n3. forgotten\n")
+        self.assertGap("CR không áp mà thiếu lý do (why): CR-2", rows=[{"code": "CR-1", "applies": True, "source": "x"}, {"code": "CR-2", "applies": False, "source": "x"}])
+        self.assertGap("nguồn CR không tìm thấy mục nào: cr.txt", source="no items\n", rows=[])
+
+    def test_the_first_open_gate_stops_the_later_ones(self):
+        self.plan(source="1. a\n2. b\n3. c\n")
+        self.assertNotIn("cổng read", self.gate().stdout)
+
+    def test_reading_covers_own_files_and_startup_files(self):
+        self.assertGap("cấu hình tự chạy chưa đọc: app/main.tsx", inventory=lambda files: files[:2])
+        self.assertGap("file riêng chưa đọc: app/Screen.tsx", inventory=lambda files: [files[0], files[2]])
+        self.assertGap("cấu hình tự chạy chưa có ID: app/main.tsx", inventory=lambda files: [*files[:2], {**files[2], "ids": []}])
+        self.assertGap("file đã đổi sau khi đọc: app/main.tsx", inventory=lambda files: [*files[:2], {**files[2], "sha256": "0"}])
+        self.assertGap("file chung chưa ghi hàm đã đọc (parts): app/a.txt", inventory=lambda files: [*files, {**files[1], "file": "app/a.txt", "role": "shared"}])
+
+    def test_every_step_is_paired_and_new_branches_are_not_skipped(self):
+        self.assertGap("bước chưa ghép cặp mà ghi same: F01.1", flows=lambda m: m["flows"][0]["steps"][0].update(old=None))
+        def skip_new(m):
+            m["flows"][0]["from"].remove("N02")
+            m["skipped"] = {"N02": "not reached"}
+        self.assertGap("nhánh của hệ mới không được bỏ qua: N02", flows=skip_new)
+
+    def test_every_cell_of_the_state_table_is_answered(self):
+        self.assertGap("ô chưa trả lời: F01.S02", flows=lambda m: m["flows"][0].pop("still"))
+        self.assertGap("ô ghi same mà hai giá trị khác nhau: F01.S01", flows=lambda m: m["flows"][0]["cells"]["S01"].update(verdict="same"))
+        self.assertGap("chỗ giữ dữ liệu chưa khai: app/Screen.tsx:2", code={"app/Screen.tsx": "const [open, setOpen] = useState(false);\nconst typed = useRef<string>('');\n"})
+
+    def test_a_platform_cell_needs_a_measured_rule_and_no_case(self):
+        rule = lambda name: lambda m: m["flows"][0]["cells"].update(S01={"platform": name})
+        self.assertGap("luật nền không có trong platform.json: F01.S01", flows=rule("PL9"))
+        self.assertGap("luật nền chưa có kết quả: PL1", platform=[{"id": "PL1", "verdict": "unknown"}])
+        self.plan(flows=rule("PL1"), cases=[case("A", ids=["F01.1"])])
+        self.assertEqual(self.gate("--freeze").returncode, 0)
+
+    def test_cases_wait_for_the_comparison_and_cover_it(self):
+        self.assertGap("có case trước khi so xong hai hệ: A", "--stage", "compare", flows=lambda m: m["flows"][0].pop("still"))
+        self.assertGap("khác hoặc chưa rõ mà chưa có case: F01.S01", cases=[case("A", ids=["F01.1"])])
+        self.assertGap("case không gắn ID: B", cases=[case("A", ids=["F01.S01"]), case("B")])
+        self.assertGap("case trỏ tới ID không tồn tại: F99", cases=[case("A", ids=["F01.S01", "F99"])])
+        same = lambda m: m["flows"][0]["cells"]["S01"].update(new="closed", verdict="same")
+        self.assertGap("flow chưa có case chạy thật: F01", flows=same, cases=[case("A", ids=["E01"])])
+
+    def test_a_frozen_set_only_grows_for_a_stated_reason(self):
+        self.plan()
+        self.gate("--freeze")
+        kept = case("A", ids=["F01.S01"])
+        self.cases([kept, case("B", ids=["F01.S01"])])
+        self.assertIn("source }: B", self.gate().stdout)
+        self.cases([kept, case("B", ids=["F01.S01"], added={"kind": "bug", "source": "#123"})])
+        done = self.gate()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.cases([case("B", ids=["F01.S01"], added={"kind": "bug", "source": "#123"})])
+        self.assertIn("case đã đóng băng bị bỏ: A", self.gate().stdout)
+
+    def test_the_run_is_checked_against_cr_causes_and_severity(self):
+        self.plan()
+        self.gate("--freeze")
+        self.run_all("r1")
+        done = self.gate("--run", "r1")
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("CR có áp mà không thấy khác, nghi chưa làm: CR-1", done.stdout)
+        self.assertIn("lệch chưa có nguyên nhân: A", done.stdout)
+        cause = "causes: [{ key: 'K', title: 't', effect: 'e', cases: ['A']%s }],"
+        self.plan(config=cause % "", cases=[case("A", ["set", "f", "x"], ids=["F01.S01"])])
+        self.assertIn("nguyên nhân thiếu severity hoặc proof: K", self.gate("--run", "r1").stdout)
+        rows = [{"code": "CR-1", "applies": True, "source": "x", "noDiff": "legacy already did it, a:1"}, {"code": "CR-2", "applies": False, "source": "x", "why": "w"}]
+        self.plan(config=cause % ", severity: 'result', proof: 'r1 A'", rows=rows)
+        done = self.gate("--run", "r1")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
-    def test_flows_report_each_kind_of_gap(self):
-        self.cases([case("A", ids=["F01.1", "F99.1"]), case("SKIPPED", ids=["F01.2"])])
-        config = (self.dir / "parity.config.mjs").read_text(encoding="utf-8")
-        self.write("parity.config.mjs", config.replace("processMb: 1", "skip: { SKIPPED: 'no data' }, processMb: 1"))
-        flow = {"id": "F01", "action": "open", "from": ["E01", "E77"], "expects": [{"id": "F01.1", "text": "empty form", "source": ""}, {"id": "F01.2", "text": "title", "source": "run r1"}]}
-        done = self.flows([flow])
-        self.assertEqual(done.returncode, 1, done.stderr)
-        for line in ("chưa gắn flow: B01", "không có trong inventory.json: E77", "chưa có case: F01.2", "thiếu nguồn: F01.1", "case trỏ tới ID không tồn tại: F99.1"):
-            self.assertIn(line, done.stdout)
+    def test_a_platform_cause_is_not_counted_against_the_screen(self):
+        self.plan(config="causes: [{ key: 'K', title: 't', effect: 'e', cases: ['A'], platform: 'PL1' }],")
+        self.run_all("r1")
+        done = self.node("report-html.mjs", self.dir, "r1", self.dir / "r.html")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('{"platform":1}', done.stdout)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,8 @@
 
 Dùng ở §4 của `SKILL.md`. Đường dẫn dưới đây là ví dụ. Rule dự án thắng.
 
+Vai của file trong `inventory.json`: A1, B1, B2 (phần có tên màn) là `own`. A2, A3, A4, A5 và component, hook, service dùng chung là `shared`. B4 là `startup`.
+
 ## §A. Hệ cũ
 
 ### A1. File riêng của từng màn `{SID}`
@@ -15,7 +17,7 @@ Liệt kê đủ và ghi tổng số dòng của từng file:
 
 ### A2. Code dùng chung mà các `{SID}` gọi tới
 
-Đọc trọn file, hoặc trọn hàm khi chỉ dùng một phần cụ thể:
+Đi từ lời gọi trong file riêng. Đọc trọn từng hàm được gọi và hàm mà nó gọi tiếp, không đọc phần còn lại của file. Ghi tên hàm vào `parts`:
 
 - Toàn bộ class dùng chung được `import` hoặc gọi trực tiếp: `*SB.java`, `subcoms*.java`, `util/*.java` cùng các file `.sql` mà chúng gọi.
 - File JS dùng chung mà HTML nạp qua `<SCRIPT SRC="...">` (vd `usrComs.js`): ghi rõ từng hàm được gọi.
@@ -23,7 +25,7 @@ Liệt kê đủ và ghi tổng số dòng của từng file:
 
 ### A3. Framework (validate ngầm và luồng event)
 
-Trong thư mục framework hệ cũ (vd `dev/decompile/yh/yh/yhFramework/`), đọc để nắm validate tự sinh (bắt buộc, maxlength, định dạng ngày) và cách hiện message. Phần này giống nhau giữa các màn: đọc một lần, ghi tóm tắt kèm `path:line` vào `{thư mục báo cáo chung}/framework.md` (mặc định `works/parity/framework.md`). Màn sau dùng lại, chỉ đọc file chưa có trong đó:
+Trong thư mục framework hệ cũ (vd `dev/decompile/yh/yh/yhFramework/`), đọc để nắm validate tự sinh (bắt buộc, maxlength, định dạng ngày) và cách hiện message. Phần này giống nhau giữa các màn: đọc phần màn gọi tới một lần, ghi tóm tắt kèm `path:line` vào `{thư mục báo cáo chung}/framework.md` (mặc định `works/parity/framework.md`). Màn sau dùng lại, chỉ đọc file chưa có trong đó:
 
 - `field/`: `Field.java`, `FieldText.java`, `FieldDate.java`, `FieldSelect.java`, `FieldSet.java`, `FieldSetHTML.java`, `FieldHidden.java`, `FieldButton.java` (và các `Field*.java` khác mà `{SID}` khởi tạo).
 - `servlet/AppServlet.java`: dispatch, `ErrorPage`.
@@ -84,10 +86,20 @@ grep -rlE '{SID_REGEX}' java/src template web conf master | grep -v '/{GROUP}/'
 - `schemas/{group}/*`, `services/{group}/*`, `hooks/queries/{group}/*`.
 - `routes/_authenticated/{group}/{sid}/`: `index.tsx` và `index.lazy.tsx` (hoặc file route tương ứng).
 - Phần nhắc `{GROUP}`/`{SID}` trong `components/layout/screen-title.tsx`, `hooks/query-keys.ts`, `shared/constants/static-masters.ts` (và các file cấu hình chung tương tự nếu tìm thấy khi grep `{SID}`).
-- Đi theo mỗi import của component dùng chung (form field, lookup, dialog, popup...) **một cấp**: đọc phần prop mà màn `{SID}` truyền vào và phần xử lý prop đó.
+- Đi theo mỗi import của component dùng chung (form field, lookup, dialog, popup...) tới chỗ giữ dữ liệu hoặc gọi API: đọc phần prop mà màn `{SID}` truyền vào, phần xử lý prop đó, và nhánh lỗi của hook được gọi.
 
 ### B3. Spec và CR
 
 - `works/screens/{SID}.yaml` (đặc biệt khối `rules:` và `cr:`).
 - `works/design/{SID}.md`.
 - Tài liệu thiết kế màn (nếu có trong `docs/designs/`).
+
+### B4. Cấu hình tự chạy
+
+Màn không gọi trực tiếp các file này, nên đi theo lời gọi sẽ bỏ sót. Luôn đọc trọn và khai ở `startup`:
+
+- Điểm khởi động app (vd `src/main.tsx`): luật gửi lại request, xử lý lỗi chung, khác nhau giữa bản dev và bản build.
+- Cấu hình cache (vd `src/shared/api/query-config.ts`): thời gian giữ, đọc lại khi focus cửa sổ hoặc có mạng lại.
+- Xử lý phiên hết hạn, API client và interceptor.
+- Router gốc: giữ hay xoá trạng thái khi Back, Forward, F5.
+- BE: middleware và xử lý exception chung áp cho route của màn.

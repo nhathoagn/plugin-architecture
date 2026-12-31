@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.61.0
+
+- **Compare on code before writing cases (`skills/legacy-parity-check/SKILL.md` §5.2):** Each flow pairs its steps between the two systems, and a table of states × events records the value of every state after every event. Only differences and unknowns become cases, plus one real run per flow. The seven fixed case groups and the gap-hunting round are gone, because they found different bugs on every run.
+- **Ordered gates (`scripts/check-flows.mjs`, new `scripts/lib/gates.mjs`):** `cr`, `read`, `compare`, and `cases` run in order and stop at the first open gate. Cases written before the comparison is complete are reported. `--freeze` locks the case set and the MR-blocking criteria. A later case needs a bug, a CR, or a new code branch. `--run` reports applied CRs with no visible difference and causes without severity or proof.
+- **Every CR item gets a row:** the script counts items in the saved CR source, so a forgotten item is visible.
+- **Reading follows the screen's calls:** the screen's own files are read in full, shared files only for the called functions, and startup configuration always.
+- **Platform rules are checked once per project:** their defects go to a shared list and do not count against a screen. The report shows them as `Lỗi nền`.
+- **Closing run (`scripts/run-all.mjs`):** a run against a Vite dev server is never conclusive. One batch has at most two full runs.
+- **Breaking:** `flows.json` uses `steps` with both systems instead of `expects`, `cr.json` has `sources` and `rows`, and `inventory.json` needs `side` and `role`. Existing modules must convert these files before `check-flows.mjs` passes. The runner itself still accepts them.
+- Version `1.61.0` synced across `package.json`, `plugin.json`, `.claude-plugin/plugin.json`, `.devin-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `README.md`, and `CODEMAP.md`.
+
 ## 1.60.0
 
 - **Expected behavior per flow before cases (`skills/legacy-parity-check/SKILL.md` §5.2):** `flows.json` groups inventory IDs by user action or batch and lists short expected lines with a source. New `scripts/check-flows.mjs` lists IDs without a flow, lines without a source, and lines without a case. `ĐẠT` now requires it to exit 0. The diff between the two systems still decides the verdict.

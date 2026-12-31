@@ -31,6 +31,11 @@ async function checkEnvironment() {
     if (freeMb() < config.processMb) throw new Error(`RAM trống ${freeMb()} MB, cần ít nhất ${config.processMb} MB`);
 }
 
+async function isDevServer({ url }) {
+    const html = await fetch(url, { signal: AbortSignal.timeout(15000) }).then((r) => r.text());
+    return html.includes('/@vite/client');
+}
+
 async function recover(holder) {
     if (!existsSync(holder.runDir)) return;
     const from = await loadModule(holder.moduleDir);
@@ -54,7 +59,7 @@ const oldDataOf = async (log) => (config.db ? shortHash(await openDb(config.db, 
 async function startRun(name) {
     const { chosen, full } = chooseCases(config, opt);
     const dir = createRun(config, name, {});
-    const info = { module: config.name, day: today, started: new Date().toISOString(), full: full && !opt.only, only: opt.only, reuse: opt.reuse, code: codeSignature(config.code), commits: commits(), oldData: await oldDataOf(join(dir, 'db-writes.log')), cases: chosen.map((c) => c.id), attempt: 1 };
+    const info = { module: config.name, day: today, started: new Date().toISOString(), full: full && !opt.only, only: opt.only, reuse: opt.reuse, code: codeSignature(config.code), commits: commits(), devServer: await isDevServer(config.sides.new), oldData: await oldDataOf(join(dir, 'db-writes.log')), cases: chosen.map((c) => c.id), attempt: 1 };
     return { dir, info, todo: chosen };
 }
 
@@ -101,7 +106,7 @@ function summarize(dir, info, { times, failed }) {
     const complete = !missing.length && !errors.length && !failed.length && !stopped;
     const seconds = (info.seconds ?? 0) + times.reduce((n, t) => n + t.seconds, 0);
     const summary = {
-        name: dir, commits: info.commits, complete, conclusive: complete && info.full && !results.some((r) => r.oldFrom), stopped, failed, seconds, times,
+        name: dir, commits: info.commits, complete, devServer: info.devServer, conclusive: complete && info.full && !info.devServer && !results.some((r) => r.oldFrom), stopped, failed, seconds, times,
         cases: results.length, missing: missing.length, errors,
         differ: results.filter((r) => openGaps(r.diff).length).map((r) => r.id),
         reusedOld: results.filter((r) => r.oldFrom).length,
@@ -117,6 +122,7 @@ function print(s) {
     const strays = Object.entries(s.left).filter(([, v]) => JSON.stringify(v).includes('STRAY')).map(([id]) => id);
     console.log(`case ${s.cases}, thiếu ${s.missing}, lỗi chạy ${s.errors.length}, lệch ${s.differ.length}, dùng lại hệ cũ ${s.reusedOld}, ${s.seconds}s`);
     for (const c of s.commits ?? []) console.log(`code đã đo: ${c}`);
+    if (s.devServer) console.log('hệ mới đang chạy bằng dev server. Lượt chốt cần bản build production');
     if (s.stopped) console.log(`DỪNG GIỮA CHỪNG: ${s.stopped}`);
     if (s.failed.length) console.log(`nhóm hỏng: ${s.failed.join(', ')}`);
     if (s.errors.length) console.log(`lỗi chạy: ${s.errors.join(', ')}`);

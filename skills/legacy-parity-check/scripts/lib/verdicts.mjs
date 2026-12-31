@@ -3,6 +3,7 @@ import { judge, openGaps } from './diff.mjs';
 export const GROUPS = {
     fresh: { label: 'NG mới', tone: 'broke', why: 'Khác hệ cũ và chưa ghi nguyên nhân. Cần xem trước.' },
     ng: { label: 'NG đã biết', tone: 'broke', why: 'Khác hệ cũ, đã biết nguyên nhân, chưa sửa.' },
+    platform: { label: 'Lỗi nền', tone: 'open', why: 'Khác hệ cũ do phần dùng chung. Theo dõi ở danh sách lỗi nền, không tính cho màn.' },
     ask: { label: 'NG chờ chốt', tone: 'open', why: 'Khác hệ cũ. Cần quyết định giữ hay sửa.' },
     decided: { label: 'Khác, đã chốt giữ', tone: 'cr', why: 'Khác hệ cũ. Người dùng đã chốt giữ như hệ mới.' },
     cr: { label: 'Khác do CR', tone: 'cr', why: 'Khác hệ cũ vì có CR.' },
@@ -18,6 +19,7 @@ function groupOf({ r, open, excluded, cause, violated, unverified, exclusions })
     if (!cause) return 'fresh';
     if (cause.decided) return 'decided';
     if (cause.cr) return 'cr';
+    if (cause.platform) return 'platform';
     return cause.ask ? 'ask' : 'ng';
 }
 

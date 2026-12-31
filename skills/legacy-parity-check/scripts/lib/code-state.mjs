@@ -12,6 +12,10 @@ function stateOf(folder) {
     return [git(folder, 'ls-files', '-s', '--', '.'), ...contents].join('\n');
 }
 
+export const rootOf = (folder) => {
+    try { return git(folder, 'rev-parse', '--show-toplevel').trim(); } catch { return folder; }
+};
+
 const headOf = (folder) => {
     try { return git(folder, 'rev-parse', '--short', '--verify', '--quiet', 'HEAD').trim(); } catch { return 'chưa có commit'; }
 };
